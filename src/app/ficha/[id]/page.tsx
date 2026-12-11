@@ -150,14 +150,13 @@ export default async function FichaProducaoPage({
       <div className="max-w-4xl mx-auto">
         <div className="flex items-start justify-between border-b-2 border-slate-800 pb-3 mb-4">
           <div className="flex items-center gap-3">
-            <div className="h-10 w-10 bg-orange text-white grid place-items-center font-display">
-              CB
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/chef-bartho-logo.png" alt="Chef Barthô" className="h-14 w-auto" />
             <div>
               <h1 className="text-xl lowercase text-green">
                 {comValores ? "Cardápio · Valores" : "Ficha de Produção"}
               </h1>
-              <p className="eyebrow text-sage">chef barthô</p>
+              <p className="eyebrow text-sage">chef barthô pet foods</p>
             </div>
           </div>
           <div className="text-right text-sm">
