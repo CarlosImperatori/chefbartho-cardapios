@@ -1,0 +1,61 @@
+# Blueprint da Render — cria o serviço web com disco persistente.
+# Importe este repositório em https://dashboard.render.com (Blueprints) e
+# preencha as variáveis marcadas como "sync: false" no painel.
+services:
+  - type: web
+    name: chefbartho-cardapios
+    runtime: node
+    plan: starter # necessário para ter disco persistente
+    region: oregon
+    branch: main
+    # --include=dev garante TypeScript/Tailwind/tsx/dotenv no build (Render usa NODE_ENV=production)
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build
+    # Migrações + seed rodam no arranque (quando o disco /data já está montado) —
+    # estão dentro do script "start" do package.json. No pré-deploy o disco não
+    # está montado, então o banco ficaria vazio.
+    startCommand: npm run start
+    healthCheckPath: /login
+    disk:
+      name: chefbartho-cardapios-data
+      mountPath: /data
+      sizeGB: 1
+    envVars:
+      - key: NODE_VERSION
+        value: "22.15.0"
+      - key: DATABASE_URL
+        value: file:/data/app.db
+      - key: UPLOADS_DIR
+        value: /data/uploads
+      - key: APP_URL
+        value: https://chefbartho-cardapios.onrender.com
+      # Fuso horário do processo. Sem isto o servidor roda em UTC e todos os
+      # horários (criação/aprovação/visualização) saem 3h adiantados.
+      - key: TZ
+        value: America/Sao_Paulo
+      # Defina os valores abaixo no painel da Render (Environment):
+      - key: ADMIN_EMAIL
+        sync: false
+      - key: ADMIN_PASSWORD
+        sync: false
+      - key: PAGARME_SECRET_KEY
+        sync: false
+      - key: PAGARME_WEBHOOK_SECRET
+        sync: false
+      - key: BLING_CLIENT_ID
+        sync: false
+      - key: BLING_CLIENT_SECRET
+        sync: false
+      - key: CHATPRO_BASE_URL
+        sync: false
+      - key: CHATPRO_TOKEN
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_PORT
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: SMTP_FROM
+        sync: false

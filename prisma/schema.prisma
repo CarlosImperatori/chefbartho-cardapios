@@ -1,0 +1,369 @@
+// Chef Barthô - Sistema de geração de cardápios
+// Documentação: https://pris.ly/d/prisma-schema
+//
+// SQLite não suporta enums nativos. Os campos "tipo" usam String e são
+// validados na aplicação através das constantes em src/lib/constants.ts.
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "sqlite"
+}
+
+// ----------------------------------------------------------------------------
+// Usuários e autenticação
+// ----------------------------------------------------------------------------
+
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  passwordHash String
+  role         String   @default("ATENDENTE") // ADMIN | ATENDENTE | PRODUCAO
+  active       Boolean  @default(true)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  sessions         Session[]
+  menus            Menu[]
+  productionOrders ProductionOrder[]
+}
+
+// Permissão de acesso por perfil a uma área do sistema.
+// A presença da linha = perfil pode acessar a área. ADMIN ignora isto (tem tudo).
+model RolePermission {
+  id   String @id @default(cuid())
+  role String // GERENTE | ATENDENTE | PRODUCAO
+  area String // chave em AREAS (src/lib/constants.ts)
+
+  @@unique([role, area])
+  @@index([role])
+}
+
+model Session {
+  id        String   @id @default(cuid())
+  token     String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+}
+
+// ----------------------------------------------------------------------------
+// Ingredientes (macros) e precificação
+// grupo: PROTEINA | CARBOIDRATO | LEGUMES | LEGUMINOSOS
+// ----------------------------------------------------------------------------
+
+model Ingredient {
+  id              String   @id @default(cuid())
+  name            String
+  group           String // PROTEINA | CARBOIDRATO | LEGUMES | LEGUMINOSOS
+  unit            String   @default("KG") // KG | ML | UN (unidade da medida bruta/líquida)
+  grossMeasure    Float    @default(0) // medida bruta (na unidade)
+  netMeasure      Float    @default(1) // medida líquida (rendimento) — divisor do valor
+  price           Float    @default(0) // valor pago pela medida (R$)
+  containsGluten  Boolean  @default(false)
+  containsLactose Boolean  @default(false)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  preparations PreparationIngredient[]
+
+  @@unique([name, group])
+}
+
+// Configurações globais (chave/valor). Ex.: margem de lucro do cardápio.
+model Setting {
+  key   String @id
+  value String
+}
+
+// ----------------------------------------------------------------------------
+// Produto -> Subproduto (preparações que aparecem no cardápio)
+// Ex.: produto "Carne" -> subprodutos "Picadinho", "Strogonoff", "Bolonhesa"
+// ----------------------------------------------------------------------------
+
+model Preparation {
+  id              String   @id @default(cuid())
+  product         String // rótulo do produto base, ex.: "Carne", "Frango", "Arroz"
+  name            String // subproduto / nome no cardápio, ex.: "Strogonoff"
+  group           String // grupo macro que esta preparação ocupa no cardápio
+  containsGluten  Boolean  @default(false)
+  containsLactose Boolean  @default(false)
+  active          Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  ingredients PreparationIngredient[]
+  menuItems   MenuItem[]
+
+  @@unique([product, name])
+}
+
+model PreparationIngredient {
+  id            String @id @default(cuid())
+  preparationId String
+  ingredientId  String
+  grams         Float // gramas (cozido) por porção/refeição
+
+  preparation Preparation @relation(fields: [preparationId], references: [id], onDelete: Cascade)
+  ingredient  Ingredient  @relation(fields: [ingredientId], references: [id], onDelete: Restrict)
+
+  @@unique([preparationId, ingredientId])
+  @@index([ingredientId])
+}
+
+// ----------------------------------------------------------------------------
+// Clientes
+// ----------------------------------------------------------------------------
+
+model Client {
+  id            String   @id @default(cuid())
+  name          String
+  phone         String?
+  email         String?
+  document      String   @default("") // CPF/CNPJ (usado no Bling e Pagar.me)
+  celiac        Boolean  @default(false) // sem glúten
+  lactoseFree   Boolean  @default(false) // sem lactose
+  restrictions  String   @default("") // ingredientes restritos, separados por ;
+  firstPurchase Boolean  @default(true) // se ainda não houve compra (exige sinal 20%)
+  // Data do último contato de renovação registrado pelo atendente (área Renovações).
+  // Considerado "do ciclo atual" só se for >= entrega da última dieta (reseta a cada dieta nova).
+  renewalContactAt DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  menus Menu[]
+}
+
+// ----------------------------------------------------------------------------
+// Nutricionista (cadastro). Pode ser vinculado opcionalmente a um cardápio.
+// ----------------------------------------------------------------------------
+
+model Nutritionist {
+  id        String   @id @default(cuid())
+  name      String
+  crn       String   @default("") // registro profissional (CRN), opcional
+  phone     String?
+  email     String?
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  menus Menu[]
+}
+
+// ----------------------------------------------------------------------------
+// Cardápio gerado
+// mealType: ALMOCO | JANTAR | AMBOS
+// status: RASCUNHO | ENVIADO | APROVADO | REPROVADO
+// ----------------------------------------------------------------------------
+
+model Menu {
+  id           String    @id @default(cuid())
+  clientId     String
+  createdById  String
+  mealType     String    @default("ALMOCO") // ALMOCO | JANTAR | AMBOS
+  // Títulos customizados por refeição (JSON): {"ALMOCO":"...","JANTAR":"..."}.
+  // Vazio = usa os padrões "Almoço"/"Jantar".
+  mealLabels   String    @default("{}")
+  // Nome do cliente só para ESTA dieta (não altera o cadastro). Vazio = usa client.name.
+  clientNameOverride String @default("")
+  // Observação interna (para a produção). Aparece só na ficha de produção
+  // (PDF sem valores), NUNCA no link do cliente nem no PDF de valores.
+  internalNote String   @default("")
+  quantity     Int       @default(14) // 14 | 28 | 42
+  status       String    @default("RASCUNHO")
+  // Status na cozinha: NAO_INICIADO | EM_PRODUCAO | AGUARDANDO_PRODUTO | FINALIZADO
+  productionStatus String @default("NAO_INICIADO")
+  // O que está aguardando (obrigatório quando o status é AGUARDANDO_PRODUTO).
+  awaitingNote String  @default("")
+  producedAt   DateTime? // data de finalização da produção no kanban (fabricação)
+  deliveryDate DateTime?
+  // cópia do cardápio recebido do cliente (pdf/foto/texto)
+  sourceText   String    @default("")
+  sourceFile   String? // caminho do arquivo enviado
+  totalCost    Float     @default(0)
+  totalPrice   Float     @default(0)
+  // Snapshot da precificação no momento da geração (cada cardápio guarda o que foi usado)
+  fixedExpense Float     @default(0)   // despesa fixa por refeição (R$)
+  priceFactor  Float     @default(0.4) // fator de precificação: preço = custo / fator
+  // Aumento interno (%) aplicado ao preço de cada refeição deste cardápio.
+  // Fica EMBUTIDO no preço e NUNCA é exibido ao cliente (nem no link, nem nos PDFs).
+  increasePct  Float     @default(0)
+  // Gramatura da dieta por grupo macro (JSON): {"PROTEINA":100,"CARBOIDRATO":70,...}
+  gramsByGroup String    @default("{}")
+  // Gramatura por preparação (substituições com gramatura própria): {"prepId":120,...}
+  gramsByPrep  String    @default("{}")
+  // Grupos macro ativos no cardápio (JSON array). Vazio = todos os grupos.
+  activeGroups String    @default("")
+  // Dias da semana excluídos do cardápio (JSON array de 0=Dom..6=Sáb). Vazio = todos.
+  excludedDays String   @default("[]")
+  // Quantidade de marmitas por dia/refeição (JSON): {"1-ALMOCO":3,"3-ALMOCO":2,...}.
+  // Vazio = distribui a quantidade total igualmente entre os slots (retrocompatível).
+  slotQuantities String @default("{}")
+  // Desconto negociado AUTORIZADO (%). Vale p/ Crédito, VA e VR (PIX mantém os 10%).
+  negotiatedPct        Float @default(0)
+  // Desconto negociado SOLICITADO pelo atendente, aguardando aprovação do admin.
+  discountRequestedPct Float @default(0)
+  // Resultado da leitura por IA do PDF/foto/texto da dieta
+  sourceParsed   String  @default("") // DietPlan em JSON (inclui substituições)
+  sourceWarnings String  @default("") // JSON: ingredientes/pratos não cadastrados
+  publicToken  String?   @unique // token do link público de aprovação do cliente
+  clientNote   String    @default("") // mensagem do cliente (alteração/reprovação)
+  // Alerta para o atendente quando o cliente age pelo link público
+  clientAction     String? // APROVOU | REPROVOU | ALTERACAO
+  clientActionAt   DateTime?
+  clientActionSeen Boolean   @default(true)
+  // Quantas vezes o cliente pediu alteração no cardápio (antes de aprovar).
+  changeRequests   Int       @default(0)
+  viewedAt         DateTime? // quando o cliente abriu o link público
+  // Quando o cardápio é autorizado pelo atendente/usuário (aprovação manual):
+  approvedByName   String   @default("") // nome de quem autorizou
+  approvedAt       DateTime? // data/hora da autorização
+  // Forma de pagamento escolhida pelo cliente no link público
+  clientPaymentMethod String @default("") // PIX | CREDITO | VR | VA
+  clientPaymentOption String @default("") // ENTREGA | LINK (cartão)
+  // Comprovante do pagamento antecipado (PIX 100% ou link de cartão) enviado pelo
+  // cliente ao aprovar. Chave relativa servida por /api/files/... (vazio = sem comprovante).
+  paymentReceipt      String @default("")
+  // Após aprovado o cardápio fica bloqueado; só ADMIN libera a edição.
+  editUnlocked     Boolean   @default(false)
+  blingOrderId String? // id do pedido de venda gerado no Bling
+  blingOrderNumber String? // número do pedido no Bling
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  // Nutricionista responsável (opcional) — escolhido ao criar/editar o cardápio.
+  nutritionistId String?
+
+  client       Client        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  createdBy    User          @relation(fields: [createdById], references: [id])
+  nutritionist Nutritionist? @relation(fields: [nutritionistId], references: [id], onDelete: SetNull)
+  items        MenuItem[]
+  payment      Payment?
+
+  @@index([clientId])
+  @@index([createdById])
+  @@index([nutritionistId])
+}
+
+// ----------------------------------------------------------------------------
+// Pagamento do cardápio (Fase 2). Integrações Bling/Stone/PIX entram na Fase 3.
+// ----------------------------------------------------------------------------
+
+model Payment {
+  id              String  @id @default(cuid())
+  menuId          String  @unique
+  mainMethod      String  @default("PIX") // PIX | CREDITO | DEBITO | VA | VR
+  advanceMethod   String  @default("PIX") // PIX | CREDITO (sinal / 100% antecipado)
+  fullPrepaid     Boolean @default(false) // pagou 100% antecipado
+  isFirstPurchase Boolean @default(true) // snapshot no momento da geração
+  installments    Int     @default(1) // parcelas (crédito, até 3)
+  subtotal        Float   @default(0) // total do cardápio (antes do desconto)
+  discountValue   Float   @default(0) // desconto total aplicado (PIX + negociado)
+  negotiatedPct   Float   @default(0) // desconto negociado APLICADO (autorizado)
+  requestedPct    Float   @default(0) // desconto negociado SOLICITADO, aguardando admin
+  total           Float   @default(0) // após desconto
+  signalPct       Float   @default(0) // 0 | 20 | 100
+  payNow          Float   @default(0) // antecipado (sinal ou total)
+  payOnDelivery   Float   @default(0)
+  status          String  @default("PENDENTE") // PENDENTE | SINAL_PAGO | PAGO
+
+  // Dados da cobrança no provedor (Pagar.me)
+  chargeKind      String? // SINAL | TOTAL — o que a cobrança online cobre
+  chargeAmount    Float   @default(0) // valor cobrado online (= payNow)
+  providerOrderId String? // id do pedido no Pagar.me
+  providerChargeId String? // id da charge no Pagar.me
+  pixQrCode       String? // string EMV do PIX (copia e cola)
+  pixQrCodeUrl    String? // URL da imagem do QR Code
+  pixExpiresAt    DateTime?
+  checkoutUrl     String? // link de pagamento (cartão)
+  paidAt          DateTime?
+
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  menu Menu @relation(fields: [menuId], references: [id], onDelete: Cascade)
+}
+
+// ----------------------------------------------------------------------------
+// Tokens OAuth de integrações (ex.: Bling). Uma linha por provedor.
+// ----------------------------------------------------------------------------
+
+model IntegrationToken {
+  id           String   @id @default(cuid())
+  provider     String   @unique // "bling"
+  accessToken  String
+  refreshToken String?
+  expiresAt    DateTime
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+model MenuItem {
+  id            String @id @default(cuid())
+  menuId        String
+  preparationId String
+  dayOfWeek     Int // 0=domingo ... 6=sábado
+  mealType      String // ALMOCO | JANTAR
+  grams         Float  @default(0) // gramatura da dieta para este item (0 = padrão da preparação)
+  costPerMeal   Float  @default(0)
+  pricePerMeal  Float  @default(0)
+
+  menu        Menu        @relation(fields: [menuId], references: [id], onDelete: Cascade)
+  preparation Preparation @relation(fields: [preparationId], references: [id])
+
+  @@index([menuId])
+  @@index([preparationId])
+}
+
+// ----------------------------------------------------------------------------
+// Dieta manual (somente produção). Cardápios de terceiros (ex.: Chef Bartho)
+// que NÃO passam pela elaboração/precificação — só controle de produção e
+// emissão de etiqueta.
+// ----------------------------------------------------------------------------
+
+model ProductionOrder {
+  id               String    @id @default(cuid())
+  clientName       String // nome do cliente (texto livre)
+  source           String    @default("Manual") // origem, ex.: "Chef Bartho"
+  note             String    @default("")
+  // Ordens de acompanhamento (sem pratos): só entram no kanban p/ acompanhar o status.
+  // mealType/quantity são opcionais e usados só para exibir os selos no card.
+  mealType         String? // ALMOCO | JANTAR | AMBOS
+  quantity         Int? // qtd de marmitas (informativo)
+  deliveryDate     DateTime?
+  productionStatus String    @default("NAO_INICIADO")
+  // O que está aguardando (obrigatório quando o status é AGUARDANDO_PRODUTO).
+  awaitingNote     String    @default("")
+  producedAt       DateTime? // data de finalização da produção no kanban (fabricação)
+  createdById      String
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  createdBy User              @relation(fields: [createdById], references: [id])
+  items     ProductionItem[]
+
+  @@index([createdById])
+}
+
+model ProductionItem {
+  id        String @id @default(cuid())
+  orderId   String
+  dayOfWeek Int // 0=domingo ... 6=sábado
+  mealType  String  @default("ALMOCO") // ALMOCO | JANTAR
+  dish      String // nome do prato/receita
+  grams     Float   @default(0) // gramatura do prato
+  sortOrder Int     @default(0)
+
+  order ProductionOrder @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
