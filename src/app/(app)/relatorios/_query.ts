@@ -42,6 +42,23 @@ export async function loadReport(f: ReportFilters) {
   });
 }
 
+// Última entrega por cliente: data mais recente de entrega entre os cardápios
+// APROVADOS do cliente (ignora os sem data). Map clientId -> data (ou null).
+export async function lastDeliveryMap(
+  clientIds: string[],
+): Promise<Map<string, Date | null>> {
+  const ids = [...new Set(clientIds)];
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.menu.groupBy({
+    by: ["clientId"],
+    where: { clientId: { in: ids }, status: "APROVADO", deliveryDate: { not: null } },
+    _max: { deliveryDate: true },
+  });
+  const map = new Map<string, Date | null>();
+  for (const r of rows) map.set(r.clientId, r._max.deliveryDate ?? null);
+  return map;
+}
+
 // Data de aprovação: se o cliente aprovou pelo link usa clientActionAt; senão a
 // aprovação manual (approvedAt). Null quando não aprovado.
 export function approvalDate(m: {

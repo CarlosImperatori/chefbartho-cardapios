@@ -1,7 +1,7 @@
 import { requireArea } from "@/lib/permissions";
 import { menuStatusLabel } from "@/lib/constants";
 import { parseMealLabels, menuMealTypeLabel } from "@/lib/menu";
-import { loadReport, approvalDate } from "../_query";
+import { loadReport, approvalDate, lastDeliveryMap } from "../_query";
 
 // GET /relatorios/export?inicio=&fim=&q=&nutri=&status= -> CSV (';', Excel pt-BR).
 export async function GET(request: Request) {
@@ -14,6 +14,7 @@ export async function GET(request: Request) {
     nutri: searchParams.get("nutri") ?? undefined,
     status: searchParams.get("status") ?? undefined,
   });
+  const ultimaEntrega = await lastDeliveryMap(menus.map((m) => m.clientId));
 
   const cell = (v: string | number) => {
     const s = String(v ?? "");
@@ -24,6 +25,7 @@ export async function GET(request: Request) {
 
   const header = [
     "Cliente",
+    "Telefone",
     "Nutricionista",
     "Refeição",
     "Qtd",
@@ -31,6 +33,7 @@ export async function GET(request: Request) {
     "Situação",
     "Aprovado",
     "Entrega",
+    "Última entrega",
     "Aprovado em",
     "Elaborado em",
   ];
@@ -38,6 +41,7 @@ export async function GET(request: Request) {
   const rows = menus.map((m) =>
     [
       m.clientNameOverride.trim() || m.client.name,
+      m.client.phone ?? "",
       m.nutritionist?.name ?? "",
       menuMealTypeLabel(m.mealType, parseMealLabels(m.mealLabels)),
       m.quantity,
@@ -45,6 +49,7 @@ export async function GET(request: Request) {
       menuStatusLabel(m.status),
       m.status === "APROVADO" ? "Sim" : "Não",
       dt(m.deliveryDate),
+      dt(ultimaEntrega.get(m.clientId) ?? null),
       dt(approvalDate(m)),
       dt(m.createdAt),
     ]

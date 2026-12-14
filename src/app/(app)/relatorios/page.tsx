@@ -4,7 +4,7 @@ import { PageHeader, Card, Badge, Button } from "@/components/ui";
 import { menuStatusLabel } from "@/lib/constants";
 import { parseMealLabels, menuMealTypeLabel } from "@/lib/menu";
 import { formatBRL } from "@/lib/pricing";
-import { loadReport, approvalDate } from "./_query";
+import { loadReport, approvalDate, lastDeliveryMap } from "./_query";
 
 const statusColor: Record<string, "slate" | "green" | "amber" | "red" | "blue" | "sky"> = {
   RASCUNHO: "slate",
@@ -31,6 +31,9 @@ export default async function RelatoriosPage({
 
   const aprovados = menus.filter((m) => m.status === "APROVADO");
   const totalAprovado = aprovados.reduce((s, m) => s + m.totalPrice, 0);
+
+  // Última entrega por cliente (data mais recente entre os cardápios aprovados).
+  const ultimaEntrega = await lastDeliveryMap(menus.map((m) => m.clientId));
 
   const exportQuery = new URLSearchParams();
   for (const [k, v] of Object.entries({ inicio, fim, q, nutri, status })) {
@@ -105,16 +108,18 @@ export default async function RelatoriosPage({
       ) : (
         <Card className="p-5">
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[920px]">
+            <table className="w-full text-sm min-w-[1120px]">
               <thead>
                 <tr className="text-left text-slate-500 border-b border-slate-100">
                   <th className="py-2 font-medium">Cliente</th>
+                  <th className="py-2 font-medium">Telefone</th>
                   <th className="py-2 font-medium">Nutricionista</th>
                   <th className="py-2 font-medium">Refeição</th>
                   <th className="py-2 font-medium text-right">Qtd</th>
                   <th className="py-2 font-medium text-right">Valor</th>
                   <th className="py-2 font-medium">Situação</th>
                   <th className="py-2 font-medium">Entrega</th>
+                  <th className="py-2 font-medium">Última entrega</th>
                   <th className="py-2 font-medium">Aprovado em</th>
                 </tr>
               </thead>
@@ -124,6 +129,7 @@ export default async function RelatoriosPage({
                   return (
                     <tr key={m.id} className="border-b border-slate-50">
                       <td className="py-2 font-medium">{m.clientNameOverride.trim() || m.client.name}</td>
+                      <td className="py-2 whitespace-nowrap">{m.client.phone || <span className="text-slate-300">—</span>}</td>
                       <td className="py-2">{m.nutritionist?.name ?? <span className="text-slate-300">—</span>}</td>
                       <td className="py-2">{menuMealTypeLabel(m.mealType, parseMealLabels(m.mealLabels))}</td>
                       <td className="py-2 text-right">{m.quantity}</td>
@@ -132,6 +138,7 @@ export default async function RelatoriosPage({
                         <Badge color={statusColor[m.status] ?? "slate"}>{menuStatusLabel(m.status)}</Badge>
                       </td>
                       <td className="py-2 whitespace-nowrap">{fmtDate(m.deliveryDate)}</td>
+                      <td className="py-2 whitespace-nowrap">{fmtDate(ultimaEntrega.get(m.clientId) ?? null)}</td>
                       <td className="py-2 whitespace-nowrap">{fmtDate(aprovadoEm)}</td>
                     </tr>
                   );
