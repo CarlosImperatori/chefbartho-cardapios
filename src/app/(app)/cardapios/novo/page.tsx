@@ -1,8 +1,8 @@
 import { requireArea } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader, Card, Button, LinkButton } from "@/components/ui";
-import { MEAL_TYPES, MEAL_QUANTITIES } from "@/lib/constants";
-import { createAndGenerate } from "../actions";
+import { PLANS, planPortions } from "@/lib/constants";
+import { createChefMenu } from "../actions";
 import Link from "next/link";
 import ClientCombobox from "./ClientCombobox";
 
@@ -23,7 +23,7 @@ export default async function NovoCardapioPage({
 
   return (
     <div>
-      <PageHeader title="Novo cardápio" description="Selecione o cliente, o tipo de refeição e gere o cardápio da semana." />
+      <PageHeader title="Novo cardápio" description="Selecione o cliente, o veterinário (opcional) e o plano. A receita é montada por ingredientes na próxima tela." />
 
       {clients.length === 0 ? (
         <Card className="p-8 text-center text-slate-500 space-y-3">
@@ -32,9 +32,8 @@ export default async function NovoCardapioPage({
         </Card>
       ) : (
         <Card className="p-6 max-w-2xl">
-          <form action={createAndGenerate} className="space-y-5">
+          <form action={createChefMenu} className="space-y-5">
             {erro === "cliente" && <p className="text-sm text-red-600">Selecione um cliente.</p>}
-            {erro === "quantidade" && <p className="text-sm text-red-600">Quantidade inválida.</p>}
 
             <div>
               <div className="flex items-center justify-between mb-1">
@@ -81,25 +80,18 @@ export default async function NovoCardapioPage({
             </div>
 
             <div>
-              <label className="block text-sm font-medium mb-1">Refeição</label>
-              <div className="flex gap-3">
-                {MEAL_TYPES.map((m, idx) => (
-                  <label key={m.value} className="flex items-center gap-2 text-sm border border-slate-300 rounded-lg px-3 py-2 cursor-pointer">
-                    <input type="radio" name="mealType" value={m.value} defaultChecked={idx === 0} /> {m.label}
+              <label className="block text-sm font-medium mb-1">Plano</label>
+              <div className="flex flex-wrap gap-3">
+                {PLANS.map((p, idx) => (
+                  <label key={p.value} className="flex items-center gap-2 text-sm border border-slate-300 rounded-lg px-4 py-2 cursor-pointer">
+                    <input type="radio" name="planType" value={p.value} defaultChecked={idx === 0} />
+                    {p.label} <span className="text-slate-400">({planPortions(p.value)} porções)</span>
                   </label>
                 ))}
               </div>
-            </div>
-
-            <div>
-              <label className="block text-sm font-medium mb-1">Quantidade de refeições</label>
-              <div className="flex gap-3">
-                {MEAL_QUANTITIES.map((q, idx) => (
-                  <label key={q} className="flex items-center gap-2 text-sm border border-slate-300 rounded-lg px-4 py-2 cursor-pointer">
-                    <input type="radio" name="quantity" value={q} defaultChecked={idx === 0} /> {q}
-                  </label>
-                ))}
-              </div>
+              <p className="text-xs text-slate-400 mt-1">
+                A quantidade de porções já vem do plano e pode ser ajustada depois conforme a necessidade do cliente.
+              </p>
             </div>
 
             <div>
@@ -109,14 +101,7 @@ export default async function NovoCardapioPage({
               <input type="date" name="deliveryDate" className="rounded-lg border border-slate-300 px-3 py-2 text-sm" />
             </div>
 
-            <div>
-              <label className="block text-sm font-medium mb-1">
-                Cardápio recebido do cliente <span className="text-slate-400 font-normal">(cole o texto / observações; PDF e foto na próxima fase)</span>
-              </label>
-              <textarea name="sourceText" rows={4} placeholder="Cole aqui o cardápio que o cliente enviou pelo WhatsApp..." className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
-            </div>
-
-            <Button type="submit">Gerar cardápio</Button>
+            <Button type="submit">Criar cardápio</Button>
           </form>
         </Card>
       )}

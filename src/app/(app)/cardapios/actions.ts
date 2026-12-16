@@ -19,7 +19,10 @@ import {
   MACRO_GROUP_VALUES,
   ATTENDANT_MAX_DISCOUNT_PCT,
   ADMIN_MAX_DISCOUNT_PCT,
+  PLAN_VALUES,
+  planPortions,
 } from "@/lib/constants";
+import { addIngredientItem, setItemGramsChef, recomputeChefMenu } from "./_chef";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { randomBytes } from "crypto";
@@ -45,6 +48,92 @@ import {
 } from "./_engine";
 import { slotKey } from "@/lib/slots";
 import { parseMealLabels, mealsFor } from "@/lib/menu";
+
+// ===========================================================================
+// Chef Barthô: cardápio único montado por ingredientes + planos de recorrência.
+// ===========================================================================
+
+// Cria um cardápio Chef VAZIO (sem geração automática): cliente + veterinário +
+// plano. A receita é montada depois adicionando ingredientes.
+export async function createChefMenu(formData: FormData): Promise<void> {
+  const user = await requireArea("cardapios");
+  const clientId = String(formData.get("clientId") ?? "");
+  if (!clientId) redirect("/cardapios/novo?erro=cliente");
+  const rawPlan = String(formData.get("planType") ?? "QUINZENAL");
+  const planType = PLAN_VALUES.includes(rawPlan as never) ? rawPlan : "QUINZENAL";
+  const nutritionistId = String(formData.get("nutritionistId") ?? "").trim() || null;
+  const deliveryRaw = String(formData.get("deliveryDate") ?? "");
+  const fator = await getPriceFactor();
+  const despesa = await getFixedExpense();
+  const menu = await prisma.menu.create({
+    data: {
+      clientId,
+      createdById: user.id,
+      mealType: "ALMOCO",
+      planType,
+      quantity: planPortions(planType),
+      nutritionistId,
+      deliveryDate: deliveryRaw ? new Date(deliveryRaw + "T00:00:00") : null,
+      status: "RASCUNHO",
+      publicToken: randomBytes(24).toString("hex"),
+      fixedExpense: despesa,
+      priceFactor: fator,
+    },
+  });
+  revalidatePath("/cardapios");
+  redirect(`/cardapios/${menu.id}`);
+}
+
+// Adiciona um ingrediente à receita do cardápio.
+export async function addIngredient(formData: FormData) {
+  await requireArea("cardapios");
+  const menuId = String(formData.get("menuId"));
+  if (await isMenuLocked(menuId)) return;
+  const ingredientId = String(formData.get("ingredientId") ?? "");
+  if (!ingredientId) return;
+  const grams = Math.floor(Number(String(formData.get("grams") ?? "").replace(",", ".")));
+  await addIngredientItem(menuId, ingredientId, Number.isFinite(grams) && grams > 0 ? grams : 100);
+  await revalidateMenuViews(menuId);
+}
+
+// Altera a gramatura de um ingrediente da receita.
+export async function setRecipeGrams(formData: FormData) {
+  await requireArea("cardapios");
+  const menuId = String(formData.get("menuId"));
+  if (await isMenuLocked(menuId)) return;
+  const itemId = String(formData.get("itemId"));
+  const grams = Math.floor(Number(String(formData.get("grams") ?? "").replace(",", ".")));
+  await setItemGramsChef(menuId, itemId, Number.isFinite(grams) && grams > 0 ? grams : 0);
+  await revalidateMenuViews(menuId);
+}
+
+// Define o plano (Quinzenal/Mensal/Trimestral): ajusta as porções para o padrão
+// do plano e recalcula.
+export async function setPlan(formData: FormData) {
+  await requireArea("cardapios");
+  const menuId = String(formData.get("menuId"));
+  if (await isMenuLocked(menuId)) return;
+  const planType = String(formData.get("planType") ?? "");
+  if (!PLAN_VALUES.includes(planType as never)) return;
+  await prisma.menu.update({
+    where: { id: menuId },
+    data: { planType, quantity: planPortions(planType) },
+  });
+  await recomputeChefMenu(menuId);
+  await revalidateMenuViews(menuId);
+}
+
+// Define a quantidade de porções (editável, ajusta à necessidade do cliente).
+export async function setPortions(formData: FormData) {
+  await requireArea("cardapios");
+  const menuId = String(formData.get("menuId"));
+  if (await isMenuLocked(menuId)) return;
+  const q = Math.floor(Number(formData.get("quantity")));
+  if (!Number.isFinite(q) || q < 1 || q > 99999) return;
+  await prisma.menu.update({ where: { id: menuId }, data: { quantity: q } });
+  await recomputeChefMenu(menuId);
+  await revalidateMenuViews(menuId);
+}
 
 // ADMIN libera (ou volta a bloquear) a edição de um cardápio aprovado.
 export async function setEditLock(formData: FormData) {
