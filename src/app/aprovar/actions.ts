@@ -15,6 +15,49 @@ async function menuByToken(token: string) {
   return prisma.menu.findUnique({ where: { publicToken: token } });
 }
 
+// Aprovação do cliente (Chef Barthô): a quantidade de porções é definida pelo
+// atendente (não muda no link). O cliente só escolhe a forma de pagamento e
+// aceita os termos.
+export async function clientApproveChef(formData: FormData) {
+  const token = String(formData.get("token") ?? "");
+  const paymentMethod = String(formData.get("paymentMethod") ?? "");
+  const paymentOption = String(formData.get("paymentOption") ?? "");
+  const accepted = String(formData.get("accepted") ?? "") !== "";
+  if (!accepted) return;
+  const menu = await menuByToken(token);
+  if (!menu) return;
+
+  let receiptKey = menu.paymentReceipt;
+  const receipt = formData.get("receipt");
+  if (receipt instanceof File && receipt.size > 0) {
+    const saved = await saveUpload("receipts", menu.id, receipt);
+    if ("key" in saved) receiptKey = saved.key;
+  }
+
+  await prisma.menu.update({
+    where: { id: menu.id },
+    data: {
+      status: "APROVADO",
+      clientNote: "",
+      clientAction: "APROVOU",
+      clientActionAt: new Date(),
+      clientActionSeen: false,
+      clientPaymentMethod: paymentMethod,
+      clientPaymentOption: paymentOption,
+      paymentReceipt: receiptKey,
+      editUnlocked: false,
+    },
+  });
+  await prisma.client.update({
+    where: { id: menu.clientId },
+    data: { firstPurchase: false },
+  });
+  revalidatePath(`/aprovar/${token}`);
+  revalidatePath(`/cardapios/${menu.id}`);
+  revalidatePath("/cardapios");
+  revalidatePath("/", "layout");
+}
+
 export async function clientApprove(formData: FormData) {
   const token = String(formData.get("token") ?? "");
   const paymentMethod = String(formData.get("paymentMethod") ?? "");

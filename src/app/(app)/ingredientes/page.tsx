@@ -6,6 +6,7 @@ import {
   macroGroupLabel,
   INGREDIENT_UNITS,
   unitInfo,
+  WRAP_PRODUCT,
 } from "@/lib/constants";
 import {
   formatBRL,
@@ -39,7 +40,7 @@ export default async function IngredientesPage({
     getPlanDiscounts(),
     simular
       ? prisma.preparation.findMany({
-          where: { active: true },
+          where: { active: true, product: { not: WRAP_PRODUCT } },
           orderBy: [{ group: "asc" }, { name: "asc" }],
           include: { ingredients: { include: { ingredient: true } } },
         })

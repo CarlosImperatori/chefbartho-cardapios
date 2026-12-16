@@ -128,6 +128,10 @@ export function mealTypeLabel(value: string): string {
 // Quantidades de refeições permitidas
 export const MEAL_QUANTITIES = [14, 28, 42] as const;
 
+// Marcador de "preparação" interna que embrulha um ingrediente (Chef Barthô).
+// Essas preparações são invisíveis ao usuário (não aparecem em Preparações).
+export const WRAP_PRODUCT = "__INGREDIENTE__";
+
 // Planos de recorrência (Chef Barthô). `portions` é o padrão de porções do plano
 // (editável depois). O desconto de cada plano é configurado na Precificação.
 export const PLANS = [

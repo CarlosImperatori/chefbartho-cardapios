@@ -2,14 +2,13 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { mealPrice, ingredientCost, effectiveFactor, round2 } from "@/lib/pricing";
 import { getPlanDiscounts } from "@/lib/settings";
+import { WRAP_PRODUCT } from "@/lib/constants";
 
 // Chef Barthô: o cardápio é uma RECEITA ÚNICA montada por INGREDIENTES (sem
 // preparações, sem dias da semana, sem almoço/jantar). Para reaproveitar todo o
 // motor/telas existentes, cada ingrediente escolhido vira uma "preparação"
 // interna de 1 ingrediente (base 100 g), marcada com este product e invisível
 // ao usuário. O item do cardápio fica num único slot (dia 0 / ALMOCO).
-
-export const WRAP_PRODUCT = "__INGREDIENTE__";
 
 // Preparação-embrulho de um ingrediente (cria se não existir). Reaproveitada
 // entre cardápios; a gramatura real fica em MenuItem.grams.

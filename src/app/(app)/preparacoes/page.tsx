@@ -1,7 +1,7 @@
 import { requireArea } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader, Card, Badge, LinkButton } from "@/components/ui";
-import { macroGroupLabel } from "@/lib/constants";
+import { macroGroupLabel, WRAP_PRODUCT } from "@/lib/constants";
 import { preparationCost, formatBRL } from "@/lib/pricing";
 import { togglePreparation } from "./actions";
 import Link from "next/link";
@@ -9,6 +9,7 @@ import Link from "next/link";
 export default async function PreparacoesPage() {
   await requireArea("preparacoes");
   const preparations = await prisma.preparation.findMany({
+    where: { product: { not: WRAP_PRODUCT } },
     orderBy: [{ product: "asc" }, { name: "asc" }],
     include: { ingredients: { include: { ingredient: true } } },
   });
