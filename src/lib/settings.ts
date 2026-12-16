@@ -38,6 +38,44 @@ export async function setFixedExpense(value: number): Promise<void> {
   });
 }
 
+// Descontos por plano (Chef Barthô), em %. Editáveis na Precificação.
+// Padrão: Quinzenal 0% · Mensal 3% · Trimestral 7%.
+const PLAN_DISCOUNTS_KEY = "plan_discounts";
+export const DEFAULT_PLAN_DISCOUNTS: Record<string, number> = {
+  QUINZENAL: 0,
+  MENSAL: 3,
+  TRIMESTRAL: 7,
+};
+
+export async function getPlanDiscounts(): Promise<Record<string, number>> {
+  const row = await prisma.setting.findUnique({ where: { key: PLAN_DISCOUNTS_KEY } });
+  if (!row) return { ...DEFAULT_PLAN_DISCOUNTS };
+  try {
+    const obj = JSON.parse(row.value);
+    const out = { ...DEFAULT_PLAN_DISCOUNTS };
+    for (const k of Object.keys(out)) {
+      const n = Number(obj[k]);
+      if (Number.isFinite(n) && n >= 0 && n <= 100) out[k] = n;
+    }
+    return out;
+  } catch {
+    return { ...DEFAULT_PLAN_DISCOUNTS };
+  }
+}
+
+export async function setPlanDiscounts(map: Record<string, number>): Promise<void> {
+  const out = { ...DEFAULT_PLAN_DISCOUNTS };
+  for (const k of Object.keys(out)) {
+    const n = Number(map[k]);
+    if (Number.isFinite(n) && n >= 0 && n <= 100) out[k] = Math.round(n * 100) / 100;
+  }
+  await prisma.setting.upsert({
+    where: { key: PLAN_DISCOUNTS_KEY },
+    update: { value: JSON.stringify(out) },
+    create: { key: PLAN_DISCOUNTS_KEY, value: JSON.stringify(out) },
+  });
+}
+
 async function getSetting(key: string): Promise<string | null> {
   const row = await prisma.setting.findUnique({ where: { key } });
   return row?.value ?? null;

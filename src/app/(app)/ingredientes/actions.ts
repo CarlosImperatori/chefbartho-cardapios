@@ -2,8 +2,8 @@
 
 import { prisma } from "@/lib/prisma";
 import { requireArea } from "@/lib/permissions";
-import { MACRO_GROUPS, MACRO_GROUP_VALUES, INGREDIENT_UNIT_VALUES } from "@/lib/constants";
-import { setPriceFactor, setFixedExpense, setDefaultGramsByGroup } from "@/lib/settings";
+import { MACRO_GROUPS, MACRO_GROUP_VALUES, INGREDIENT_UNIT_VALUES, PLAN_VALUES } from "@/lib/constants";
+import { setPriceFactor, setFixedExpense, setDefaultGramsByGroup, setPlanDiscounts } from "@/lib/settings";
 import { revalidatePath } from "next/cache";
 
 export interface FormState {
@@ -216,6 +216,11 @@ export async function savePricing(formData: FormData) {
     if (n > 0) grams[g] = n;
   }
   await setDefaultGramsByGroup(grams);
+
+  // Descontos por plano (Quinzenal / Mensal / Trimestral), em %.
+  const discounts: Record<string, number> = {};
+  for (const p of PLAN_VALUES) discounts[p] = parseNum(formData.get(`plan_${p}`));
+  await setPlanDiscounts(discounts);
 
   revalidatePath("/ingredientes");
   revalidatePath("/cardapios");

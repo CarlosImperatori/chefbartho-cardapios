@@ -14,7 +14,7 @@ import {
   preparationCost,
   ingredientCost,
 } from "@/lib/pricing";
-import { getPriceFactor, getFixedExpense, getDefaultGramsByGroup } from "@/lib/settings";
+import { getPriceFactor, getFixedExpense, getDefaultGramsByGroup, getPlanDiscounts } from "@/lib/settings";
 import { updateIngredient, toggleIngredient } from "./actions";
 import NewIngredientForm from "./NewIngredientForm";
 import ImportIngredientsForm from "./ImportIngredientsForm";
@@ -31,11 +31,12 @@ export default async function IngredientesPage({
   const qtdSim = Math.floor(Number(sim));
   const simular = Number.isFinite(qtdSim) && qtdSim > 0 && qtdSim <= 9999 ? qtdSim : 0;
 
-  const [ingredients, priceFactor, fixedExpense, defaultGrams, preps] = await Promise.all([
+  const [ingredients, priceFactor, fixedExpense, defaultGrams, planDiscounts, preps] = await Promise.all([
     prisma.ingredient.findMany({ orderBy: [{ group: "asc" }, { name: "asc" }] }),
     getPriceFactor(),
     getFixedExpense(),
     getDefaultGramsByGroup(),
+    getPlanDiscounts(),
     simular
       ? prisma.preparation.findMany({
           where: { active: true },
@@ -117,6 +118,7 @@ export default async function IngredientesPage({
           fixedExpense={fixedExpense}
           priceFactor={priceFactor}
           defaultGrams={defaultGrams}
+          planDiscounts={planDiscounts}
         />
         <p className="text-xs text-slate-400 mt-2">
           Vale para os próximos cardápios gerados/regerados. Cardápios já criados

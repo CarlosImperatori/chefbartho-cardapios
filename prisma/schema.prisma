@@ -178,7 +178,9 @@ model Menu {
   // Observação interna (para a produção). Aparece só na ficha de produção
   // (PDF sem valores), NUNCA no link do cliente nem no PDF de valores.
   internalNote String   @default("")
-  quantity     Int       @default(14) // 14 | 28 | 42
+  quantity     Int       @default(14) // nº de porções (Chef) / refeições (Marmita)
+  // Plano de recorrência (Chef Barthô): QUINZENAL | MENSAL | TRIMESTRAL.
+  planType     String    @default("QUINZENAL")
   status       String    @default("RASCUNHO")
   // Status na cozinha: NAO_INICIADO | EM_PRODUCAO | AGUARDANDO_PRODUTO | FINALIZADO
   productionStatus String @default("NAO_INICIADO")

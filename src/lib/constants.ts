@@ -128,9 +128,27 @@ export function mealTypeLabel(value: string): string {
 // Quantidades de refeições permitidas
 export const MEAL_QUANTITIES = [14, 28, 42] as const;
 
-// Pedido mínimo que o cliente pode aprovar no link público. Se ele zerar um dia,
-// precisa redistribuir em outro para manter pelo menos este total.
-export const MIN_APPROVAL_MEALS = 14;
+// Planos de recorrência (Chef Barthô). `portions` é o padrão de porções do plano
+// (editável depois). O desconto de cada plano é configurado na Precificação.
+export const PLANS = [
+  { value: "QUINZENAL", label: "Quinzenal", portions: 15 },
+  { value: "MENSAL", label: "Mensal", portions: 30 },
+  { value: "TRIMESTRAL", label: "Trimestral", portions: 90 },
+] as const;
+
+export type PlanType = (typeof PLANS)[number]["value"];
+export const PLAN_VALUES = PLANS.map((p) => p.value);
+
+export function planLabel(value: string): string {
+  return PLANS.find((p) => p.value === value)?.label ?? value;
+}
+
+export function planPortions(value: string): number {
+  return PLANS.find((p) => p.value === value)?.portions ?? 15;
+}
+
+// Pedido mínimo que o cliente pode aprovar no link público.
+export const MIN_APPROVAL_MEALS = 1;
 
 // Dias do cardápio: domingo (0) a sábado (6)
 export const WEEK_DAYS = [
