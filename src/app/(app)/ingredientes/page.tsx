@@ -17,6 +17,7 @@ import {
 import { getPriceFactor, getFixedExpense, getDefaultGramsByGroup } from "@/lib/settings";
 import { updateIngredient, toggleIngredient } from "./actions";
 import NewIngredientForm from "./NewIngredientForm";
+import ImportIngredientsForm from "./ImportIngredientsForm";
 import PricingForm from "./PricingForm";
 
 export default async function IngredientesPage({
@@ -197,6 +198,15 @@ export default async function IngredientesPage({
       <Card className="p-5 mb-6">
         <h2 className="font-semibold mb-3">Novo ingrediente</h2>
         <NewIngredientForm />
+      </Card>
+
+      <Card className="p-5 mb-6">
+        <h2 className="font-semibold mb-1">Importar ingredientes (planilha)</h2>
+        <p className="text-sm text-slate-500 mb-3">
+          Suba o CSV exportado em <strong>Ingredientes → Exportar planilha</strong> (de outra loja/sistema)
+          e escolha os grupos. Útil para trazer carboidratos, legumes e leguminosos já cadastrados.
+        </p>
+        <ImportIngredientsForm />
       </Card>
 
       <div className="space-y-6">
