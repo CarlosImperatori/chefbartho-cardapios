@@ -7,8 +7,10 @@ import {
   COMMERCIAL_TERMS,
   PIX_DISCOUNT_PCT,
   planLabel,
+  planPortions,
 } from "@/lib/constants";
 import { formatBRL, round2, mealPrice, effectiveFactor } from "@/lib/pricing";
+import { parseSlotQuantities, slotKey } from "@/lib/slots";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import PrintButton from "./PrintButton";
@@ -65,10 +67,14 @@ export default async function FichaProducaoPage({
   const recipeIdx = [...new Set(allItems.map((r) => r.recipeIndex))].sort((a, b) => a - b);
   const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
-  // Preço por porção = média das receitas.
-  const pricePerPortion = recipeIdx.length
-    ? recipeIdx.reduce((s, idx) => s + mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator), 0) / recipeIdx.length
-    : 0;
+  const slotMap = parseSlotQuantities(menu.slotQuantities);
+  const qtyOf = (idx: number) => {
+    const v = slotMap[slotKey(idx, "ALMOCO")];
+    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
+  };
+  const pricePortionOf = (idx: number) =>
+    mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
+  const totalPortions = recipeIdx.reduce((s, idx) => s + qtyOf(idx), 0);
 
   // Total (já com desconto do plano embutido no totalPrice).
   const neg = menu.negotiatedPct > 0 ? menu.negotiatedPct : 0;
@@ -157,7 +163,7 @@ export default async function FichaProducaoPage({
                 const totalGrams = its.reduce((s, r) => s + r.grams, 0);
                 return (
                   <div key={idx}>
-                    {recipeIdx.length > 1 && <p className="font-medium text-sm mb-1">Receita {pos + 1}</p>}
+                    <p className="font-medium text-sm mb-1">{recipeIdx.length > 1 ? `Receita ${pos + 1}` : "Receita"} · {qtyOf(idx)} porções</p>
                     <table className="w-full text-sm border border-slate-400 border-collapse">
                       <thead>
                         <tr>
@@ -193,8 +199,13 @@ export default async function FichaProducaoPage({
 
         {comValores && (
           <div className="mb-5 border border-slate-400 rounded p-3 text-sm max-w-sm bg-slate-50">
-            <div className="text-[11px] uppercase text-slate-500 mb-1">Valores — {planLabel(menu.planType)} · {menu.quantity} porções</div>
-            <div className="flex justify-between"><span className="text-slate-500">Valor por porção</span><span>{formatBRL(pricePerPortion)}</span></div>
+            <div className="text-[11px] uppercase text-slate-500 mb-1">Valores — {planLabel(menu.planType)} · {totalPortions} porções</div>
+            {recipeIdx.map((idx, pos) => (
+              <div key={idx} className="flex justify-between text-slate-500">
+                <span>{recipeIdx.length > 1 ? `Receita ${pos + 1}` : "Receita"} ({qtyOf(idx)} × {formatBRL(pricePortionOf(idx))})</span>
+                <span>{formatBRL(round2(pricePortionOf(idx) * qtyOf(idx)))}</span>
+              </div>
+            ))}
             {neg > 0 ? (
               <>
                 <div className="flex justify-between"><span className="text-slate-500">Valor sem desconto</span><span>{formatBRL(aprovadaBruto)}</span></div>

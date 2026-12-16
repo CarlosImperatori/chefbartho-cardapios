@@ -2,8 +2,9 @@
 
 import { prisma } from "@/lib/prisma";
 import { recomputeFromSlots } from "@/app/(app)/cardapios/_engine";
+import { recomputeChefMenu } from "@/app/(app)/cardapios/_chef";
 import { parseSlotQuantities } from "@/lib/slots";
-import { MIN_APPROVAL_MEALS } from "@/lib/constants";
+import { MIN_APPROVAL_MEALS, PLAN_VALUES } from "@/lib/constants";
 import { saveUpload } from "@/lib/uploads";
 import { revalidatePath } from "next/cache";
 
@@ -27,6 +28,11 @@ export async function clientApproveChef(formData: FormData) {
   const menu = await menuByToken(token);
   if (!menu) return;
 
+  // Plano e quantidades por receita escolhidos pelo cliente no link.
+  const rawPlan = String(formData.get("planType") ?? "");
+  const planType = PLAN_VALUES.includes(rawPlan as never) ? rawPlan : menu.planType;
+  const slotQuantities = parseSlotQuantities(String(formData.get("slotQuantities") ?? "{}"));
+
   let receiptKey = menu.paymentReceipt;
   const receipt = formData.get("receipt");
   if (receipt instanceof File && receipt.size > 0) {
@@ -37,6 +43,8 @@ export async function clientApproveChef(formData: FormData) {
   await prisma.menu.update({
     where: { id: menu.id },
     data: {
+      planType,
+      slotQuantities: JSON.stringify(slotQuantities),
       status: "APROVADO",
       clientNote: "",
       clientAction: "APROVOU",
@@ -48,6 +56,8 @@ export async function clientApproveChef(formData: FormData) {
       editUnlocked: false,
     },
   });
+  // Recalcula o total com o plano/quantidade escolhidos.
+  await recomputeChefMenu(menu.id);
   await prisma.client.update({
     where: { id: menu.clientId },
     data: { firstPurchase: false },

@@ -5,10 +5,14 @@ import {
   unitInfo,
   PIX_DISCOUNT_PCT,
   planLabel,
+  planPortions,
+  PLANS,
 } from "@/lib/constants";
-import { formatBRL, round2 } from "@/lib/pricing";
+import { formatBRL, round2, mealPrice, effectiveFactor } from "@/lib/pricing";
+import { getPlanDiscounts } from "@/lib/settings";
+import { parseSlotQuantities, slotKey } from "@/lib/slots";
 import { notFound } from "next/navigation";
-import ClientApprovalChef from "./ClientApprovalChef";
+import ClientApprovalChef, { type RecipeOption } from "./ClientApprovalChef";
 import LinkGuard from "./LinkGuard";
 
 export const dynamic = "force-dynamic";
@@ -53,10 +57,37 @@ export default async function AprovarPage({
       name: ing?.name ?? it.preparation.name,
       grams: it.grams,
       unit: ing?.unit ?? "KG",
+      cost: it.costPerMeal,
     };
   });
   const recipeIdx = [...new Set(allItems.map((r) => r.recipeIndex))].sort((a, b) => a - b);
   const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
+
+  const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
+  const slotMap = parseSlotQuantities(menu.slotQuantities);
+  const qtyOf = (idx: number) => {
+    const v = slotMap[slotKey(idx, "ALMOCO")];
+    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
+  };
+  const pricePortionOf = (idx: number) =>
+    mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
+
+  // Dados das receitas para o cliente (com preço por porção e qtd padrão).
+  const planDiscounts = await getPlanDiscounts();
+  const plans = PLANS.map((p) => ({ value: p.value, label: p.label, pct: planDiscounts[p.value] ?? 0 }));
+  const recipesForClient: RecipeOption[] = recipeIdx.map((idx, pos) => ({
+    index: idx,
+    label: recipeIdx.length > 1 ? `Receita ${pos + 1}` : "Receita",
+    perPortion: pricePortionOf(idx),
+    defaultQty: qtyOf(idx),
+    groups: MACRO_GROUPS.filter((g) => itemsOf(idx).some((r) => r.group === g.value)).map((g) => ({
+      label: macroGroupLabel(g.value),
+      items: itemsOf(idx)
+        .filter((r) => r.group === g.value)
+        .map((r) => ({ name: r.name, amount: fmtAmount(r.grams, r.unit) })),
+    })),
+  }));
+  const editable = menu.status !== "APROVADO" && menu.status !== "REPROVADO";
 
   const neg = menu.negotiatedPct > 0 ? menu.negotiatedPct : 0;
   const approvedDiscountPct = menu.clientPaymentMethod === "PIX" ? Math.min(100, PIX_DISCOUNT_PCT + neg) : neg;
@@ -116,52 +147,56 @@ export default async function AprovarPage({
           <div className="text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg px-4 py-3">Cardápio recusado. Nossa equipe entrará em contato.</div>
         )}
 
-        {/* Plano + porções */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4 text-sm flex flex-wrap justify-between gap-2">
-          <div><span className="text-slate-500 block text-xs">Plano</span><strong>{planLabel(menu.planType)}</strong></div>
-          <div><span className="text-slate-500 block text-xs">Porções</span><strong>{menu.quantity}</strong></div>
-          <div className="text-right"><span className="text-slate-500 block text-xs">Valor total</span><strong>{formatBRL(menu.totalPrice)}</strong></div>
-        </div>
-
-        {/* Receitas (opções) */}
-        <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <h2 className="font-semibold mb-3">🍲 {recipeIdx.length > 1 ? "Receitas (opções)" : "Receita"} <span className="text-slate-400 font-normal text-sm">(por porção)</span></h2>
-          {recipeIdx.length === 0 ? (
-            <p className="text-sm text-slate-500">Receita em preparação.</p>
-          ) : (
-            <div className="space-y-4">
-              {recipeIdx.map((idx, pos) => {
-                const its = itemsOf(idx);
-                const groups = MACRO_GROUPS.filter((g) => its.some((r) => r.group === g.value));
-                const totalGrams = its.reduce((s, r) => s + r.grams, 0);
-                return (
-                  <div key={idx} className={recipeIdx.length > 1 ? "rounded-xl border border-slate-200 p-3" : ""}>
-                    {recipeIdx.length > 1 && <p className="font-semibold text-sm mb-2">Receita {pos + 1}</p>}
-                    <div className="space-y-3">
-                      {groups.map((g) => (
-                        <div key={g.value}>
-                          <p className="text-xs uppercase tracking-wide text-slate-400 mb-1">{macroGroupLabel(g.value)}</p>
-                          <ul className="space-y-0.5">
-                            {its.filter((r) => r.group === g.value).map((r, i) => (
-                              <li key={i} className="flex justify-between text-sm">
-                                <span className="font-medium">{r.name}</span>
-                                <span className="text-slate-500">{fmtAmount(r.grams, r.unit)}</span>
-                              </li>
-                            ))}
-                          </ul>
-                        </div>
-                      ))}
-                      <div className="flex justify-between text-sm border-t border-slate-100 pt-2 font-semibold">
-                        <span>Gramatura total por porção</span>
-                        <span>{fmtAmount(totalGrams, "KG")}</span>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+        {/* Resumo da escolha + receitas (só quando já aprovado/reprovado; no
+            modo editável o cliente escolhe plano e quantidades no bloco abaixo) */}
+        {!editable && (
+          <>
+            <div className="bg-white rounded-2xl border border-slate-200 p-4 text-sm flex flex-wrap justify-between gap-2">
+              <div><span className="text-slate-500 block text-xs">Plano</span><strong>{planLabel(menu.planType)}</strong></div>
+              <div><span className="text-slate-500 block text-xs">Porções</span><strong>{menu.quantity}</strong></div>
+              <div className="text-right"><span className="text-slate-500 block text-xs">Valor total</span><strong>{formatBRL(menu.totalPrice)}</strong></div>
             </div>
-          )}
-        </div>
+
+            <div className="bg-white rounded-2xl border border-slate-200 p-4">
+              <h2 className="font-semibold mb-3">🍲 {recipeIdx.length > 1 ? "Receitas (opções)" : "Receita"} <span className="text-slate-400 font-normal text-sm">(por porção)</span></h2>
+              {recipeIdx.length === 0 ? (
+                <p className="text-sm text-slate-500">Receita em preparação.</p>
+              ) : (
+                <div className="space-y-4">
+                  {recipeIdx.map((idx, pos) => {
+                    const its = itemsOf(idx);
+                    const groups = MACRO_GROUPS.filter((g) => its.some((r) => r.group === g.value));
+                    const totalGrams = its.reduce((s, r) => s + r.grams, 0);
+                    return (
+                      <div key={idx} className={recipeIdx.length > 1 ? "rounded-xl border border-slate-200 p-3" : ""}>
+                        {recipeIdx.length > 1 && <p className="font-semibold text-sm mb-2">Receita {pos + 1} · {qtyOf(idx)} porções</p>}
+                        <div className="space-y-3">
+                          {groups.map((g) => (
+                            <div key={g.value}>
+                              <p className="text-xs uppercase tracking-wide text-slate-400 mb-1">{macroGroupLabel(g.value)}</p>
+                              <ul className="space-y-0.5">
+                                {its.filter((r) => r.group === g.value).map((r, i) => (
+                                  <li key={i} className="flex justify-between text-sm">
+                                    <span className="font-medium">{r.name}</span>
+                                    <span className="text-slate-500">{fmtAmount(r.grams, r.unit)}</span>
+                                  </li>
+                                ))}
+                              </ul>
+                            </div>
+                          ))}
+                          <div className="flex justify-between text-sm border-t border-slate-100 pt-2 font-semibold">
+                            <span>Gramatura total por porção</span>
+                            <span>{fmtAmount(totalGrams, "KG")}</span>
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
 
         <div className="bg-white rounded-2xl border border-slate-200 p-4 text-sm">
           {menu.nutritionist && (
@@ -181,10 +216,12 @@ export default async function AprovarPage({
           </div>
         </div>
 
-        {menu.status !== "APROVADO" && menu.status !== "REPROVADO" && (
+        {editable && (
           <ClientApprovalChef
             token={token}
-            baseTotal={menu.totalPrice}
+            recipes={recipesForClient}
+            plans={plans}
+            initialPlan={menu.planType}
             negotiatedPct={neg}
             chargeSignal={chargeSignal}
           />

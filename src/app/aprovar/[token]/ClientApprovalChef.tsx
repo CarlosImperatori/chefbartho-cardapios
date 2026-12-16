@@ -27,17 +27,33 @@ const PAY_OPTIONS: {
   { key: "VA", method: "VA", label: "Vale-alimentação", hint: "na entrega" },
 ];
 
+export interface RecipeOption {
+  index: number;
+  label: string;
+  perPortion: number;
+  defaultQty: number;
+  groups: { label: string; items: { name: string; amount: string }[] }[];
+}
+
 export default function ClientApprovalChef({
   token,
-  baseTotal,
+  recipes,
+  plans,
+  initialPlan,
   negotiatedPct,
   chargeSignal,
 }: {
   token: string;
-  baseTotal: number; // total do pedido (já com desconto do plano)
+  recipes: RecipeOption[];
+  plans: { value: string; label: string; pct: number }[];
+  initialPlan: string;
   negotiatedPct: number;
   chargeSignal: boolean;
 }) {
+  const [plan, setPlan] = useState(initialPlan);
+  const [qty, setQty] = useState<Record<number, number>>(
+    Object.fromEntries(recipes.map((r) => [r.index, r.defaultQty])),
+  );
   const [method, setMethod] = useState<Method>("PIX");
   const [cardOption, setCardOption] = useState<"ENTREGA" | "LINK">("LINK");
   const [copied, setCopied] = useState(false);
@@ -45,13 +61,26 @@ export default function ClientApprovalChef({
   const [accepted, setAccepted] = useState(false);
   const [termsError, setTermsError] = useState(false);
 
+  const setRecipeQty = (index: number, v: string) => {
+    const n = Math.max(0, Math.min(99999, Math.floor(Number(v) || 0)));
+    setQty((prev) => ({ ...prev, [index]: n }));
+  };
+
+  const planPct = plans.find((p) => p.value === plan)?.pct ?? 0;
+  const subtotal = round2(recipes.reduce((s, r) => s + r.perPortion * (qty[r.index] ?? 0), 0));
+  const totalPortions = recipes.reduce((s, r) => s + (qty[r.index] ?? 0), 0);
+  const afterPlan = round2(subtotal * (1 - planPct / 100));
+
   const receiptRelevant = method === "PIX" || (method === "CREDITO" && cardOption === "LINK");
   const payDiscountPct = method === "PIX" ? Math.min(100, PIX_DISCOUNT_PCT + negotiatedPct) : negotiatedPct;
-  const discountValue = round2((baseTotal * payDiscountPct) / 100);
-  const total = round2(baseTotal - discountValue);
+  const discountValue = round2((afterPlan * payDiscountPct) / 100);
+  const total = round2(afterPlan - discountValue);
   const signal = chargeSignal ? round2((total * FIRST_PURCHASE_SIGNAL_PCT) / 100) : 0;
   const onDelivery = round2(total - signal);
   const paymentOption = method === "CREDITO" ? cardOption : "";
+  const slotQuantitiesJSON = JSON.stringify(
+    Object.fromEntries(recipes.map((r) => [`${r.index}-ALMOCO`, qty[r.index] ?? 0])),
+  );
 
   const copyKey = async () => {
     try {
@@ -65,26 +94,76 @@ export default function ClientApprovalChef({
 
   return (
     <div className="bg-white rounded-2xl border border-slate-200 p-5 space-y-5">
+      {/* Plano */}
+      <div>
+        <h2 className="font-semibold mb-1">Escolha o plano</h2>
+        <div className="flex flex-wrap gap-2">
+          {plans.map((p) => (
+            <button
+              key={p.value}
+              type="button"
+              onClick={() => setPlan(p.value)}
+              className={`flex-1 min-w-[100px] rounded-xl border px-3 py-2 text-center transition ${plan === p.value ? "border-emerald-500 bg-emerald-50" : "border-slate-300 hover:bg-slate-50"}`}
+            >
+              <span className="block text-sm font-semibold">{p.label}</span>
+              <span className="block text-[11px] text-slate-500">{p.pct > 0 ? `${p.pct}% desc.` : "valor de tabela"}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Receitas com quantidade */}
+      <div>
+        <h2 className="font-semibold mb-1">Quantas porções de cada receita?</h2>
+        <p className="text-sm text-slate-500 mb-3">Ajuste a quantidade de cada receita — o valor total soma todas.</p>
+        <div className="space-y-3">
+          {recipes.map((r) => (
+            <div key={r.index} className="rounded-xl border border-slate-200 p-3">
+              <p className="font-semibold text-sm mb-2">{r.label}</p>
+              <div className="space-y-2">
+                {r.groups.map((g, gi) => (
+                  <div key={gi}>
+                    <p className="text-[11px] uppercase tracking-wide text-slate-400">{g.label}</p>
+                    <ul>
+                      {g.items.map((it, i) => (
+                        <li key={i} className="flex justify-between text-sm">
+                          <span className="font-medium">{it.name}</span>
+                          <span className="text-slate-500">{it.amount}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ))}
+              </div>
+              <div className="mt-3 pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <button type="button" onClick={() => setRecipeQty(r.index, String((qty[r.index] ?? 0) - 1))} className="w-8 h-8 rounded-lg border border-slate-300 text-lg leading-none hover:bg-slate-50">−</button>
+                  <input type="number" min={0} inputMode="numeric" value={qty[r.index] ?? 0} onChange={(e) => setRecipeQty(r.index, e.target.value)} className="w-16 rounded-lg border border-slate-300 px-2 py-1.5 text-center text-sm" />
+                  <button type="button" onClick={() => setRecipeQty(r.index, String((qty[r.index] ?? 0) + 1))} className="w-8 h-8 rounded-lg border border-slate-300 text-lg leading-none hover:bg-slate-50">+</button>
+                  <span className="text-sm text-slate-500">porções</span>
+                </div>
+                <span className="text-sm font-medium">{formatBRL(round2(r.perPortion * (qty[r.index] ?? 0)))}</span>
+              </div>
+            </div>
+          ))}
+        </div>
+        <p className="mt-2 text-sm text-slate-600">Total: <strong>{totalPortions} porções</strong></p>
+      </div>
+
+      {/* Forma de pagamento */}
       <div>
         <h2 className="font-semibold mb-1">Forma de pagamento</h2>
-        <p className="text-sm text-slate-500 mb-3">Como você prefere pagar?</p>
         <div className="grid grid-cols-2 gap-2">
           {PAY_OPTIONS.map((o) => {
             const selected = o.method === "CREDITO" ? method === "CREDITO" && cardOption === o.option : method === o.method;
             return (
-              <button
-                key={o.key}
-                type="button"
-                onClick={() => { setMethod(o.method); if (o.option) setCardOption(o.option); }}
-                className={`rounded-xl border px-3 py-2.5 text-left transition ${selected ? "border-emerald-500 bg-emerald-50" : "border-slate-300 hover:bg-slate-50"}`}
-              >
+              <button key={o.key} type="button" onClick={() => { setMethod(o.method); if (o.option) setCardOption(o.option); }} className={`rounded-xl border px-3 py-2.5 text-left transition ${selected ? "border-emerald-500 bg-emerald-50" : "border-slate-300 hover:bg-slate-50"}`}>
                 <span className="block text-sm font-medium">{o.label}</span>
                 <span className="block text-[11px] text-slate-500">{o.hint}</span>
               </button>
             );
           })}
         </div>
-
         {method === "PIX" && (
           <div className="mt-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm space-y-2">
             <p className="font-medium text-emerald-800">💸 {PIX_DISCOUNT_PCT}% de desconto pagando no PIX</p>
@@ -97,33 +176,29 @@ export default function ClientApprovalChef({
             </div>
           </div>
         )}
-        {method === "CREDITO" && cardOption === "LINK" && (
-          <p className="mt-3 text-sm text-slate-700 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">💳 <strong>Cartão via link</strong>: enviaremos o link, você paga e anexa o comprovante abaixo.</p>
-        )}
-        {method === "CREDITO" && cardOption === "ENTREGA" && (
-          <p className="mt-3 text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">💳 <strong>Cartão na entrega</strong>: pagamento na maquininha, no ato da entrega.</p>
-        )}
-        {(method === "VR" || method === "VA") && (
-          <p className="mt-3 text-sm text-slate-600 bg-slate-50 border border-slate-200 rounded-xl px-3 py-2.5">{method === "VR" ? "Vale-refeição" : "Vale-alimentação"}: pagamento somente <strong>na entrega</strong>.</p>
-        )}
       </div>
 
       {/* Resumo */}
       <div className="rounded-xl bg-slate-50 border border-slate-200 p-4 text-sm space-y-1">
+        {planPct > 0 && (
+          <>
+            <div className="flex justify-between text-slate-500"><span>Subtotal ({totalPortions} porções)</span><span>{formatBRL(subtotal)}</span></div>
+            <div className="flex justify-between text-emerald-700"><span>Desconto do plano ({planPct}%)</span><span>- {formatBRL(round2(subtotal - afterPlan))}</span></div>
+          </>
+        )}
         {discountValue > 0 ? (
           <>
-            <div className="flex justify-between text-slate-500"><span>Subtotal</span><span>{formatBRL(baseTotal)}</span></div>
+            {planPct === 0 && <div className="flex justify-between text-slate-500"><span>Subtotal ({totalPortions} porções)</span><span>{formatBRL(afterPlan)}</span></div>}
             <div className="flex justify-between text-emerald-700"><span>Desconto {method === "PIX" ? (negotiatedPct > 0 ? "PIX + negociado" : "PIX") : "negociado"} ({payDiscountPct}%)</span><span>- {formatBRL(discountValue)}</span></div>
-            <div className="flex justify-between font-semibold border-t border-slate-200 pt-1"><span>Total com desconto</span><span>{formatBRL(total)}</span></div>
+            <div className="flex justify-between font-semibold border-t border-slate-200 pt-1"><span>Total</span><span>{formatBRL(total)}</span></div>
           </>
         ) : (
-          <div className="flex justify-between font-semibold"><span>Total</span><span>{formatBRL(total)}</span></div>
+          <div className="flex justify-between font-semibold border-t border-slate-200 pt-1"><span>Total</span><span>{formatBRL(total)}</span></div>
         )}
         {chargeSignal && (
           <div className="mt-2 pt-2 border-t border-slate-200 text-xs text-blue-800 space-y-0.5">
             <div className="flex justify-between font-medium"><span>Sinal ({FIRST_PURCHASE_SIGNAL_PCT}%) — pague agora</span><span>{formatBRL(signal)}</span></div>
             <div className="flex justify-between"><span>Restante na entrega</span><span>{formatBRL(onDelivery)}</span></div>
-            <p className="text-[11px] text-blue-600 pt-0.5">Por ser sua primeira compra, pedimos um sinal antecipado, abatido no valor da entrega.</p>
           </div>
         )}
       </div>
@@ -143,8 +218,10 @@ export default function ClientApprovalChef({
       </div>
 
       {/* Aprovar */}
-      <form action={clientApproveChef} onSubmit={(e) => { if (!accepted) { e.preventDefault(); setTermsError(true); } }}>
+      <form action={clientApproveChef} onSubmit={(e) => { if (!accepted || totalPortions < 1) { e.preventDefault(); if (!accepted) setTermsError(true); } }}>
         <input type="hidden" name="token" value={token} />
+        <input type="hidden" name="planType" value={plan} />
+        <input type="hidden" name="slotQuantities" value={slotQuantitiesJSON} />
         <input type="hidden" name="paymentMethod" value={method} />
         <input type="hidden" name="paymentOption" value={paymentOption} />
         <input type="hidden" name="accepted" value={accepted ? "1" : ""} />
@@ -154,27 +231,25 @@ export default function ClientApprovalChef({
             <input type="file" name="receipt" accept=".pdf,image/png,image/jpeg,image/webp" className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-white file:text-sm" />
           </div>
         )}
-        <button type="submit" className="w-full bg-orange text-white py-3 font-display lowercase tracking-tight hover:bg-orange-2 transition-colors">✓ Aprovar cardápio</button>
+        <button type="submit" disabled={totalPortions < 1} className="w-full bg-orange text-white py-3 font-display lowercase tracking-tight hover:bg-orange-2 transition-colors disabled:opacity-50">✓ Aprovar cardápio</button>
+        {totalPortions < 1 && <p className="text-[11px] text-red-500 mt-1 text-center">Informe a quantidade de pelo menos uma receita.</p>}
       </form>
 
       <div className="flex gap-2">
         <button type="button" onClick={() => setPanel(panel === "change" ? "none" : "change")} className="flex-1 rounded-xl border border-slate-300 py-2.5 text-sm font-medium hover:bg-slate-50">Solicitar alteração</button>
         <button type="button" onClick={() => setPanel(panel === "reject" ? "none" : "reject")} className="flex-1 rounded-xl border border-slate-300 py-2.5 text-sm font-medium text-red-600 hover:bg-red-50">Reprovar</button>
       </div>
-
       {panel === "change" && (
         <form action={clientRequestChange} className="space-y-2">
           <input type="hidden" name="token" value={token} />
-          <label className="block text-sm font-medium">O que você gostaria de alterar?</label>
-          <textarea name="note" required rows={3} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <textarea name="note" required rows={3} placeholder="O que você gostaria de alterar?" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <button type="submit" className="rounded-lg bg-slate-800 text-white px-4 py-2 text-sm font-medium">Enviar solicitação</button>
         </form>
       )}
       {panel === "reject" && (
         <form action={clientReject} className="space-y-2">
           <input type="hidden" name="token" value={token} />
-          <label className="block text-sm font-medium">Qual o motivo da reprovação?</label>
-          <textarea name="note" required rows={3} className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+          <textarea name="note" required rows={3} placeholder="Qual o motivo da reprovação?" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
           <button type="submit" className="rounded-lg bg-red-600 text-white px-4 py-2 text-sm font-medium">Confirmar reprovação</button>
         </form>
       )}

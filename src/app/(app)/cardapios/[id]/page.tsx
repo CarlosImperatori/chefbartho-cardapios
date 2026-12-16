@@ -8,8 +8,10 @@ import {
   PIX_DISCOUNT_PCT,
   PLANS,
   planLabel,
+  planPortions,
 } from "@/lib/constants";
 import { formatBRL, mealPrice, effectiveFactor, round2 } from "@/lib/pricing";
+import { parseSlotQuantities, slotKey } from "@/lib/slots";
 import { getPlanDiscounts } from "@/lib/settings";
 import {
   setStatus,
@@ -34,7 +36,7 @@ import CopyLink from "./CopyLink";
 import SendLinkButtons from "./SendLinkButtons";
 import WhatsAppSender from "./WhatsAppSender";
 import RecipeGramsInput from "./RecipeGramsInput";
-import PortionsInput from "./PortionsInput";
+import RecipeQtyInput from "./RecipeQtyInput";
 import { isWabaConfigured, isChatproConfigured } from "@/lib/notify";
 import { notFound } from "next/navigation";
 import Link from "next/link";
@@ -110,13 +112,19 @@ export default async function CardapioPage({
     : [{ index: 0, isNew: true, pos: 1 }];
   const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
 
-  // Preço por porção = MÉDIA das receitas de (ingredientes + despesa) ÷ fator.
-  const recipeCount = existingIdx.length || 1;
-  const pricePerPortion =
-    existingIdx.reduce((s, idx) => s + mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator), 0) /
-    recipeCount;
+  // Quantidade de porções de cada receita (slotQuantities; padrão = porções do plano).
+  const slotMap = parseSlotQuantities(menu.slotQuantities);
+  const qtyOf = (idx: number) => {
+    const v = slotMap[slotKey(idx, "ALMOCO")];
+    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
+  };
+  const pricePortionOf = (idx: number) =>
+    mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
+
+  // Total = Σ (preço da receita × qtd da receita) × (1 − desconto do plano).
   const planPct = planDiscounts[menu.planType] ?? 0;
-  const subtotal = round2(pricePerPortion * menu.quantity);
+  const subtotal = round2(existingIdx.reduce((s, idx) => s + pricePortionOf(idx) * qtyOf(idx), 0));
+  const totalPortions = existingIdx.reduce((s, idx) => s + qtyOf(idx), 0);
   const planDiscountValue = round2(subtotal - menu.totalPrice);
 
   const neg = menu.negotiatedPct > 0 ? menu.negotiatedPct : 0;
@@ -207,41 +215,34 @@ export default async function CardapioPage({
         <InternalNote menuId={menu.id} initial={menu.internalNote} />
       </Card>
 
-      {/* Plano + porções */}
+      {/* Plano */}
       <Card className="p-5 mb-4">
-        <h2 className="font-semibold mb-3">Plano e porções</h2>
-        <div className="flex flex-wrap items-end gap-6">
-          <div>
-            <p className="text-xs text-slate-500 mb-1">Plano</p>
-            <div className="flex flex-wrap gap-2">
-              {PLANS.map((p) => (
-                <form key={p.value} action={setPlan} className="inline">
-                  <input type="hidden" name="menuId" value={menu.id} />
-                  <input type="hidden" name="planType" value={p.value} />
-                  <button
-                    type="submit"
-                    disabled={locked}
-                    className={`rounded-lg border px-3 py-2 text-sm transition disabled:opacity-50 ${menu.planType === p.value ? "border-emerald-500 bg-emerald-50 font-semibold" : "border-slate-300 hover:bg-slate-50"}`}
-                  >
-                    {p.label}
-                    <span className="block text-[11px] text-slate-500">{planDiscounts[p.value] ?? 0}% desc.</span>
-                  </button>
-                </form>
-              ))}
-            </div>
-          </div>
-          <div>
-            <p className="text-xs text-slate-500 mb-1">Porções (editável)</p>
-            <PortionsInput menuId={menu.id} quantity={menu.quantity} disabled={locked} />
-          </div>
+        <h2 className="font-semibold mb-3">Plano</h2>
+        <div className="flex flex-wrap gap-2">
+          {PLANS.map((p) => (
+            <form key={p.value} action={setPlan} className="inline">
+              <input type="hidden" name="menuId" value={menu.id} />
+              <input type="hidden" name="planType" value={p.value} />
+              <button
+                type="submit"
+                disabled={locked}
+                className={`rounded-lg border px-3 py-2 text-sm transition disabled:opacity-50 ${menu.planType === p.value ? "border-emerald-500 bg-emerald-50 font-semibold" : "border-slate-300 hover:bg-slate-50"}`}
+              >
+                {p.label}
+                <span className="block text-[11px] text-slate-500">{planDiscounts[p.value] ?? 0}% desc.</span>
+              </button>
+            </form>
+          ))}
         </div>
+        <p className="text-xs text-slate-400 mt-2">A quantidade de porções é definida em cada receita abaixo. O total soma as receitas.</p>
       </Card>
 
       {/* Receitas (uma ou mais opções que o pet reveza) */}
       <Card className="p-5 mb-4">
         <h2 className="font-semibold mb-1">Receitas (por porção)</h2>
         <p className="text-sm text-slate-500 mb-4">
-          Monte uma ou mais receitas (opções que o pet reveza). O custo por porção é a <strong>média</strong> das receitas.
+          Monte uma ou mais receitas (opções que o pet reveza). Cada receita tem sua quantidade de
+          porções; o <strong>valor total soma</strong> todas as receitas.
         </p>
 
         <div className="space-y-5">
@@ -310,9 +311,16 @@ export default async function CardapioPage({
                   })}
                 </div>
                 {items.length > 0 && (
-                  <p className="text-sm text-slate-600 mt-3">
-                    Gramatura total por porção: <strong>{totalGrams.toLocaleString("pt-BR")} g</strong> · Custo: <strong>{formatBRL(recipeCost)}/porção</strong>
-                  </p>
+                  <div className="mt-3 pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
+                    <p className="text-sm text-slate-600">
+                      Gramatura total por porção: <strong>{totalGrams.toLocaleString("pt-BR")} g</strong> · Valor: <strong>{formatBRL(pricePortionOf(block.index))}/porção</strong>
+                    </p>
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm font-medium">Quantidade (porções):</span>
+                      <RecipeQtyInput menuId={menu.id} recipeIndex={block.index} quantity={qtyOf(block.index)} disabled={locked} />
+                      <span className="text-sm text-slate-500">= {formatBRL(round2(pricePortionOf(block.index) * qtyOf(block.index)))}</span>
+                    </div>
+                  </div>
                 )}
               </div>
             );
@@ -331,16 +339,16 @@ export default async function CardapioPage({
               <div className="flex justify-between text-slate-500"><dt>Aumento interno (oculto p/ cliente)</dt><dd>+ {menu.increasePct.toLocaleString("pt-BR")}%</dd></div>
             )}
             <div className="flex justify-between"><dt className="text-slate-500">Custo total (insumos + despesa)</dt><dd>{formatBRL(menu.totalCost)}</dd></div>
-            <div className="flex justify-between"><dt className="text-slate-500">Valor por porção</dt><dd>{formatBRL(pricePerPortion)}</dd></div>
             <div className="flex justify-between"><dt className="text-slate-500">Plano</dt><dd>{planLabel(menu.planType)} ({planPct}% desc.)</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Total de porções</dt><dd>{totalPortions}</dd></div>
             {planPct > 0 && (
               <>
-                <div className="flex justify-between"><dt className="text-slate-500">Subtotal ({menu.quantity} porções)</dt><dd>{formatBRL(subtotal)}</dd></div>
+                <div className="flex justify-between"><dt className="text-slate-500">Subtotal (soma das receitas)</dt><dd>{formatBRL(subtotal)}</dd></div>
                 <div className="flex justify-between text-amber-700"><dt>Desconto do plano ({planPct}%)</dt><dd>- {formatBRL(planDiscountValue)}</dd></div>
               </>
             )}
             <div className={`flex justify-between ${neg > 0 ? "" : "border-t border-slate-100 pt-1.5 font-semibold"}`}>
-              <dt className={neg > 0 ? "text-slate-500" : ""}>{neg > 0 ? `Valor sem desconto (${menu.quantity})` : `Total a cobrar (${menu.quantity})`}</dt>
+              <dt className={neg > 0 ? "text-slate-500" : ""}>{neg > 0 ? `Valor sem desconto (${totalPortions})` : `Total a cobrar (${totalPortions} porções)`}</dt>
               <dd className={neg > 0 ? "" : "text-emerald-700"}>{formatBRL(menu.totalPrice)}</dd>
             </div>
             {neg > 0 && (

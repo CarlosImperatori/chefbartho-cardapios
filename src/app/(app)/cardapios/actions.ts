@@ -22,7 +22,7 @@ import {
   PLAN_VALUES,
   planPortions,
 } from "@/lib/constants";
-import { addIngredientItem, setItemGramsChef, recomputeChefMenu, removeRecipe } from "./_chef";
+import { addIngredientItem, setItemGramsChef, recomputeChefMenu, removeRecipe, setRecipeQtyChef } from "./_chef";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { randomBytes } from "crypto";
@@ -124,31 +124,29 @@ export async function setRecipeGrams(formData: FormData) {
   await revalidateMenuViews(menuId);
 }
 
-// Define o plano (Quinzenal/Mensal/Trimestral): ajusta as porções para o padrão
-// do plano e recalcula.
+// Define o plano (Quinzenal/Mensal/Trimestral): muda o desconto e recalcula.
+// A quantidade é por receita (ver setRecipeQtyAction); não é fixada aqui.
 export async function setPlan(formData: FormData) {
   await requireArea("cardapios");
   const menuId = String(formData.get("menuId"));
   if (await isMenuLocked(menuId)) return;
   const planType = String(formData.get("planType") ?? "");
   if (!PLAN_VALUES.includes(planType as never)) return;
-  await prisma.menu.update({
-    where: { id: menuId },
-    data: { planType, quantity: planPortions(planType) },
-  });
+  await prisma.menu.update({ where: { id: menuId }, data: { planType } });
   await recomputeChefMenu(menuId);
   await revalidateMenuViews(menuId);
 }
 
-// Define a quantidade de porções (editável, ajusta à necessidade do cliente).
-export async function setPortions(formData: FormData) {
+// Define a quantidade de porções de UMA receita.
+export async function setRecipeQtyAction(formData: FormData) {
   await requireArea("cardapios");
   const menuId = String(formData.get("menuId"));
   if (await isMenuLocked(menuId)) return;
+  const recipeIndex = Math.floor(Number(formData.get("recipeIndex")));
   const q = Math.floor(Number(formData.get("quantity")));
-  if (!Number.isFinite(q) || q < 1 || q > 99999) return;
-  await prisma.menu.update({ where: { id: menuId }, data: { quantity: q } });
-  await recomputeChefMenu(menuId);
+  if (!Number.isFinite(recipeIndex) || recipeIndex < 0) return;
+  if (!Number.isFinite(q) || q < 0 || q > 99999) return;
+  await setRecipeQtyChef(menuId, recipeIndex, q);
   await revalidateMenuViews(menuId);
 }
 

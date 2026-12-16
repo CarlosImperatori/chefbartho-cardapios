@@ -2,6 +2,8 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { mealPrice, ingredientCost, effectiveFactor, round2 } from "@/lib/pricing";
 import { getPlanDiscounts } from "@/lib/settings";
+import { planPortions } from "@/lib/constants";
+import { parseSlotQuantities, slotKey } from "@/lib/slots";
 
 // Chef Barthô: o cardápio é montado por INGREDIENTES (uma ou mais receitas, sem
 // dias da semana, sem almoço/jantar). Cada ingrediente usa a PREPARAÇÃO
@@ -31,35 +33,59 @@ export async function ensureIngredientPrep(ingredientId: string): Promise<string
   return prep.id;
 }
 
-// Recalcula os totais do cardápio Chef. Pode haver VÁRIAS receitas (opções que o
-// pet reveza) — cada receita é identificada por dayOfWeek (0,1,2…). O preço por
-// porção é a MÉDIA das receitas: (soma dos ingredientes da receita + despesa) ÷
-// fator. Total = média × porções × (1 − desconto do plano).
+// Quantidade (porções) de cada receita: do slotQuantities (chave
+// `${recipeIndex}-ALMOCO`); se não houver, usa o padrão do plano.
+export function recipeQty(
+  slotMap: Record<string, number>,
+  recipeIndex: number,
+  planType: string,
+): number {
+  const v = slotMap[slotKey(recipeIndex, "ALMOCO")];
+  return v != null && v >= 0 ? Math.floor(v) : planPortions(planType);
+}
+
+// Recalcula os totais do cardápio Chef. Pode haver VÁRIAS receitas (opções), cada
+// uma com SUA quantidade de porções. Total = Σ (preço da receita × qtd da receita)
+// × (1 − desconto do plano). quantity do menu = Σ das quantidades das receitas.
 export async function recomputeChefMenu(menuId: string) {
   const menu = await prisma.menu.findUnique({ where: { id: menuId } });
   if (!menu) return;
   const items = await prisma.menuItem.findMany({ where: { menuId } });
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
-  // Agrupa os itens por receita (dayOfWeek).
-  const byRecipe = new Map<number, number>(); // recipe -> soma de custos
+  const slotMap = parseSlotQuantities(menu.slotQuantities);
+  // custo (ingredientes) por receita
+  const byRecipe = new Map<number, number>();
   for (const it of items) byRecipe.set(it.dayOfWeek, (byRecipe.get(it.dayOfWeek) ?? 0) + it.costPerMeal);
-  const recipeCount = byRecipe.size || 1;
-  let sumPrice = 0;
-  let sumCostFull = 0;
-  for (const cost of byRecipe.values()) {
-    sumPrice += mealPrice(cost, menu.fixedExpense, effFator);
-    sumCostFull += cost + menu.fixedExpense;
-  }
-  const pricePerPortion = sumPrice / recipeCount;
-  const costPerPortion = sumCostFull / recipeCount;
   const discounts = await getPlanDiscounts();
   const pct = discounts[menu.planType] ?? 0;
-  const total = round2(pricePerPortion * menu.quantity * (1 - pct / 100));
-  const totalCost = round2(costPerPortion * menu.quantity);
+  let subtotal = 0;
+  let costFull = 0;
+  let totalPortions = 0;
+  for (const [idx, cost] of byRecipe) {
+    const qty = recipeQty(slotMap, idx, menu.planType);
+    subtotal += mealPrice(cost, menu.fixedExpense, effFator) * qty;
+    costFull += (cost + menu.fixedExpense) * qty;
+    totalPortions += qty;
+  }
+  const total = round2(subtotal * (1 - pct / 100));
   await prisma.menu.update({
     where: { id: menuId },
-    data: { totalPrice: total, totalCost },
+    data: { quantity: totalPortions, totalPrice: total, totalCost: round2(costFull) },
   });
+}
+
+// Define a quantidade de porções de UMA receita (grava em slotQuantities) e
+// recalcula o total.
+export async function setRecipeQtyChef(menuId: string, recipeIndex: number, qty: number) {
+  const menu = await prisma.menu.findUnique({ where: { id: menuId } });
+  if (!menu) return;
+  const slotMap = parseSlotQuantities(menu.slotQuantities);
+  slotMap[slotKey(recipeIndex, "ALMOCO")] = Math.max(0, Math.floor(qty));
+  await prisma.menu.update({
+    where: { id: menuId },
+    data: { slotQuantities: JSON.stringify(slotMap) },
+  });
+  await recomputeChefMenu(menuId);
 }
 
 // Adiciona um ingrediente a uma receita (recipeIndex = dayOfWeek).
