@@ -1,15 +1,15 @@
 import { requireArea } from "@/lib/permissions";
 import { prisma } from "@/lib/prisma";
 import { PageHeader, Card, Badge, LinkButton } from "@/components/ui";
-import { macroGroupLabel, WRAP_PRODUCT } from "@/lib/constants";
+import { macroGroupLabel } from "@/lib/constants";
 import { preparationCost, formatBRL } from "@/lib/pricing";
 import { togglePreparation } from "./actions";
+import ReplicateButton from "./ReplicateButton";
 import Link from "next/link";
 
 export default async function PreparacoesPage() {
   await requireArea("preparacoes");
   const preparations = await prisma.preparation.findMany({
-    where: { product: { not: WRAP_PRODUCT } },
     orderBy: [{ product: "asc" }, { name: "asc" }],
     include: { ingredients: { include: { ingredient: true } } },
   });
@@ -30,6 +30,16 @@ export default async function PreparacoesPage() {
           </div>
         }
       />
+
+      <Card className="p-5 mb-6">
+        <h2 className="font-semibold mb-1">Replicar ingredientes em preparações</h2>
+        <p className="text-sm text-slate-500 mb-3">
+          Cria uma preparação para cada ingrediente cadastrado (Produto base = Subproduto = nome do
+          ingrediente, grupo do ingrediente, 1 ingrediente de mesmo nome com 100 por porção).
+          Já existentes são ignoradas.
+        </p>
+        <ReplicateButton />
+      </Card>
 
       {preparations.length === 0 ? (
         <Card className="p-8 text-center text-slate-500">

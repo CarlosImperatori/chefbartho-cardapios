@@ -2,26 +2,25 @@ import "server-only";
 import { prisma } from "@/lib/prisma";
 import { mealPrice, ingredientCost, effectiveFactor, round2 } from "@/lib/pricing";
 import { getPlanDiscounts } from "@/lib/settings";
-import { WRAP_PRODUCT } from "@/lib/constants";
 
-// Chef Barthô: o cardápio é uma RECEITA ÚNICA montada por INGREDIENTES (sem
-// preparações, sem dias da semana, sem almoço/jantar). Para reaproveitar todo o
-// motor/telas existentes, cada ingrediente escolhido vira uma "preparação"
-// interna de 1 ingrediente (base 100 g), marcada com este product e invisível
-// ao usuário. O item do cardápio fica num único slot (dia 0 / ALMOCO).
+// Chef Barthô: o cardápio é montado por INGREDIENTES (uma ou mais receitas, sem
+// dias da semana, sem almoço/jantar). Cada ingrediente usa a PREPARAÇÃO
+// correspondente (Produto base = Subproduto = nome do ingrediente, grupo do
+// ingrediente, 1 ingrediente = o próprio, 100 por porção). O item do cardápio
+// aponta para essa preparação; a gramatura real da receita fica em MenuItem.grams.
 
-// Preparação-embrulho de um ingrediente (cria se não existir). Reaproveitada
-// entre cardápios; a gramatura real fica em MenuItem.grams.
+// Garante a preparação do ingrediente (mesma que o botão "Replicar ingredientes
+// em preparações" cria). Cria se não existir; reaproveitada entre cardápios.
 export async function ensureIngredientPrep(ingredientId: string): Promise<string | null> {
   const ing = await prisma.ingredient.findUnique({ where: { id: ingredientId } });
   if (!ing) return null;
   const existing = await prisma.preparation.findUnique({
-    where: { product_name: { product: WRAP_PRODUCT, name: ing.name } },
+    where: { product_name: { product: ing.name, name: ing.name } },
   });
   if (existing) return existing.id;
   const prep = await prisma.preparation.create({
     data: {
-      product: WRAP_PRODUCT,
+      product: ing.name,
       name: ing.name,
       group: ing.group,
       containsGluten: ing.containsGluten,

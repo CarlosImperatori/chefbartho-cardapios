@@ -38,6 +38,49 @@ async function deriveAllergens(lines: Line[]) {
   };
 }
 
+// Replica TODOS os ingredientes como preparações (Chef Barthô): para cada
+// ingrediente cria uma preparação com Produto base = Subproduto = nome do
+// ingrediente, grupo do ingrediente, e 1 ingrediente (o próprio) com 100 por
+// porção. Já existente (mesmo produto+nome) é ignorado.
+export interface ReplicateResult {
+  ok?: boolean;
+  created?: number;
+  skipped?: number;
+}
+
+export async function replicateIngredientsToPreparations(
+  _prev: ReplicateResult,
+  _formData: FormData,
+): Promise<ReplicateResult> {
+  await requireArea("preparacoes");
+  const ings = await prisma.ingredient.findMany({ where: { active: true } });
+  let created = 0;
+  let skipped = 0;
+  for (const ing of ings) {
+    const existing = await prisma.preparation.findUnique({
+      where: { product_name: { product: ing.name, name: ing.name } },
+    });
+    if (existing) {
+      skipped++;
+      continue;
+    }
+    await prisma.preparation.create({
+      data: {
+        product: ing.name,
+        name: ing.name,
+        group: ing.group,
+        containsGluten: ing.containsGluten,
+        containsLactose: ing.containsLactose,
+        ingredients: { create: [{ ingredientId: ing.id, grams: 100 }] },
+      },
+    });
+    created++;
+  }
+  revalidatePath("/preparacoes");
+  revalidatePath("/ingredientes");
+  return { ok: true, created, skipped };
+}
+
 export async function savePreparation(formData: FormData): Promise<void> {
   await requireArea("preparacoes");
   const id = String(formData.get("id") ?? "");
