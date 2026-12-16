@@ -20,8 +20,8 @@ export default function NewNutritionistForm() {
         <input name="name" required className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </div>
       <div>
-        <label className="block text-sm font-medium mb-1">CRN (registro)</label>
-        <input name="crn" placeholder="Ex.: CRN-3 12345" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
+        <label className="block text-sm font-medium mb-1">CRMV (registro)</label>
+        <input name="crn" placeholder="Ex.: CRMV-SP 12345" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </div>
       <div>
         <label className="block text-sm font-medium mb-1">WhatsApp / Telefone</label>
@@ -32,7 +32,7 @@ export default function NewNutritionistForm() {
         <input name="email" type="email" className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm" />
       </div>
       {state.error && <p className="sm:col-span-2 text-sm text-red-600">{state.error}</p>}
-      {state.ok && <p className="sm:col-span-2 text-sm text-emerald-600">Nutricionista cadastrado.</p>}
+      {state.ok && <p className="sm:col-span-2 text-sm text-emerald-600">Veterinário cadastrado.</p>}
       <div className="sm:col-span-2">
         <Button type="submit" disabled={pending}>{pending ? "Salvando..." : "Cadastrar nutricionista"}</Button>
       </div>

@@ -46,7 +46,7 @@ export default async function RelatoriosPage({
     <div>
       <PageHeader
         title="Relatórios"
-        description="Cardápios por período, nutricionista e situação (aprovado ou não)."
+        description="Cardápios por período, veterinário e situação (aprovado ou não)."
       />
 
       {/* Filtros */}
@@ -57,10 +57,10 @@ export default async function RelatoriosPage({
             <input type="search" name="q" defaultValue={q} placeholder="Nome do cliente…" className={`w-full ${inputCls}`} />
           </div>
           <div>
-            <label className="block text-xs font-medium mb-1">Nutricionista</label>
+            <label className="block text-xs font-medium mb-1">Veterinário</label>
             <select name="nutri" defaultValue={nutri ?? ""} className={`bg-white ${inputCls}`}>
               <option value="">Todos</option>
-              <option value="none">Sem nutricionista</option>
+              <option value="none">Sem veterinário</option>
               {nutritionists.map((n) => (
                 <option key={n.id} value={n.id}>{n.name}</option>
               ))}
@@ -113,7 +113,7 @@ export default async function RelatoriosPage({
                 <tr className="text-left text-slate-500 border-b border-slate-100">
                   <th className="py-2 font-medium">Cliente</th>
                   <th className="py-2 font-medium">Telefone</th>
-                  <th className="py-2 font-medium">Nutricionista</th>
+                  <th className="py-2 font-medium">Veterinário</th>
                   <th className="py-2 font-medium">Refeição</th>
                   <th className="py-2 font-medium text-right">Qtd</th>
                   <th className="py-2 font-medium text-right">Valor</th>

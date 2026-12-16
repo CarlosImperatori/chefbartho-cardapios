@@ -34,7 +34,7 @@ const SECTIONS: { title: string; items: NavItem[] }[] = [
     items: [
       { area: "ingredientes", href: "/ingredientes", label: "Ingredientes", icon: "🥦" },
       { area: "preparacoes", href: "/preparacoes", label: "Preparações", icon: "🍲" },
-      { area: "nutricionistas", href: "/nutricionistas", label: "Nutricionistas", icon: "🥗" },
+      { area: "nutricionistas", href: "/nutricionistas", label: "Veterinários", icon: "🥗" },
       { area: "integracoes", href: "/integracoes", label: "Integrações", icon: "🔌" },
       { area: "usuarios", href: "/usuarios", label: "Usuários", icon: "🔐" },
     ],

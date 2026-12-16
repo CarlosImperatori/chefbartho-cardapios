@@ -156,7 +156,7 @@ export async function createAndGenerate(formData: FormData): Promise<void> {
   const quantity = Number(formData.get("quantity") ?? 14);
   const sourceText = String(formData.get("sourceText") ?? "").trim();
   const deliveryRaw = String(formData.get("deliveryDate") ?? "");
-  // Nutricionista é opcional ("" = sem vínculo).
+  // Veterinário é opcional ("" = sem vínculo).
   const nutritionistId = String(formData.get("nutritionistId") ?? "").trim() || null;
 
   if (!clientId) redirect("/cardapios/novo?erro=cliente");

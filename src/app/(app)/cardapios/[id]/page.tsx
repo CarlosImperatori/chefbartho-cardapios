@@ -59,7 +59,7 @@ export default async function CardapioPage({
   });
   if (!menu) notFound();
 
-  // Nutricionistas ativos (mais o já vinculado, mesmo se inativo) para o seletor.
+  // Veterinários ativos (mais o já vinculado, mesmo se inativo) para o seletor.
   const nutritionists = await prisma.nutritionist.findMany({
     where: { OR: [{ active: true }, { id: menu.nutritionistId ?? "" }] },
     orderBy: { name: "asc" },
@@ -786,9 +786,9 @@ export default async function CardapioPage({
           </form>
           <p className="text-xs text-slate-400 mt-2">Definida pelo atendente. O cliente não poderá alterar.</p>
 
-          {/* Nutricionista vinculado (opcional) */}
+          {/* Veterinário vinculado (opcional) */}
           <div className="mt-4 pt-4 border-t border-slate-100">
-            <h3 className="font-semibold mb-2 text-sm">Nutricionista</h3>
+            <h3 className="font-semibold mb-2 text-sm">Veterinário</h3>
             <form action={setMenuNutritionist} className="flex items-end gap-2">
               <input type="hidden" name="menuId" value={menu.id} />
               <fieldset disabled={locked} className="contents">
@@ -797,7 +797,7 @@ export default async function CardapioPage({
                   defaultValue={menu.nutritionistId ?? ""}
                   className="flex-1 rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
                 >
-                  <option value="">— Sem nutricionista —</option>
+                  <option value="">— Sem veterinário —</option>
                   {nutritionists.map((n) => (
                     <option key={n.id} value={n.id}>
                       {n.name}{n.crn ? ` (${n.crn})` : ""}
@@ -811,7 +811,7 @@ export default async function CardapioPage({
               Opcional. {menu.nutritionist ? (
                 <>Vinculado: <strong>{menu.nutritionist.name}</strong>{menu.nutritionist.crn ? ` · ${menu.nutritionist.crn}` : ""}.</>
               ) : (
-                "Nenhum nutricionista vinculado."
+                "Nenhum veterinário vinculado."
               )}
             </p>
           </div>

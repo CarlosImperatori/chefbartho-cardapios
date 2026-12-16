@@ -288,7 +288,7 @@ export default async function AprovarPage({
         <div className="bg-white rounded-2xl border border-slate-200 p-4 text-sm">
           {menu.nutritionist && (
             <div className="flex justify-between pb-2 mb-2 border-b border-slate-100">
-              <span className="text-slate-500">Nutricionista</span>
+              <span className="text-slate-500">Veterinário</span>
               <span className="font-medium">
                 {menu.nutritionist.name}
                 {menu.nutritionist.crn ? ` · ${menu.nutritionist.crn}` : ""}

@@ -42,7 +42,7 @@ export const AREAS = [
   { key: "producao_insumos", label: "Relação de insumos", href: "/producao" },
   { key: "ingredientes", label: "Ingredientes", href: "/ingredientes" },
   { key: "preparacoes", label: "Preparações", href: "/preparacoes" },
-  { key: "nutricionistas", label: "Nutricionistas", href: "/nutricionistas" },
+  { key: "nutricionistas", label: "Veterinários", href: "/nutricionistas" },
   { key: "integracoes", label: "Integrações", href: "/integracoes" },
   { key: "usuarios", label: "Usuários e permissões", href: "/usuarios" },
 ] as const;

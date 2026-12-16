@@ -4,7 +4,7 @@ import { PageHeader, Card } from "@/components/ui";
 import NewNutritionistForm from "./NewNutritionistForm";
 import { updateNutritionist, toggleNutritionist } from "./actions";
 
-export default async function NutricionistasPage() {
+export default async function VeterináriosPage() {
   await requireArea("nutricionistas");
   const nutritionists = await prisma.nutritionist.findMany({
     orderBy: [{ active: "desc" }, { name: "asc" }],
@@ -16,7 +16,7 @@ export default async function NutricionistasPage() {
   return (
     <div>
       <PageHeader
-        title="Nutricionistas"
+        title="Veterinários"
         description="Cadastro de nutricionistas. Ao criar um cardápio, você pode (ou não) vincular um nutricionista."
       />
 
@@ -26,7 +26,7 @@ export default async function NutricionistasPage() {
       </Card>
 
       <Card className="p-5">
-        <h2 className="font-semibold mb-3">Nutricionistas cadastrados</h2>
+        <h2 className="font-semibold mb-3">Veterinários cadastrados</h2>
         {nutritionists.length === 0 ? (
           <p className="text-sm text-slate-500">Nenhum nutricionista cadastrado.</p>
         ) : (
@@ -35,7 +35,7 @@ export default async function NutricionistasPage() {
               <thead>
                 <tr className="text-left text-slate-500 border-b border-slate-100">
                   <th className="py-2 font-medium">Nome</th>
-                  <th className="py-2 font-medium w-40">CRN</th>
+                  <th className="py-2 font-medium w-40">CRMV</th>
                   <th className="py-2 font-medium w-40">Telefone</th>
                   <th className="py-2 font-medium w-56">E-mail</th>
                   <th className="py-2 font-medium text-center w-24">Cardápios</th>

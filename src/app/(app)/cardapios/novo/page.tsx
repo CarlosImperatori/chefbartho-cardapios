@@ -14,7 +14,7 @@ export default async function NovoCardapioPage({
   await requireArea("cardapios");
   const { cliente, erro } = await searchParams;
   const clients = await prisma.client.findMany({ orderBy: { name: "asc" } });
-  // Nutricionistas ativos para vínculo opcional ao cardápio.
+  // Veterinários ativos para vínculo opcional ao cardápio.
   const nutritionists = await prisma.nutritionist.findMany({
     where: { active: true },
     orderBy: { name: "asc" },
@@ -60,10 +60,10 @@ export default async function NovoCardapioPage({
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label className="block text-sm font-medium">
-                  Nutricionista <span className="text-slate-400 font-normal">(opcional)</span>
+                  Veterinário <span className="text-slate-400 font-normal">(opcional)</span>
                 </label>
                 <Link href="/nutricionistas" className="text-xs font-medium text-orange hover:underline">
-                  ➕ Cadastrar nutricionista
+                  ➕ Cadastrar veterinário
                 </Link>
               </div>
               <select
@@ -71,7 +71,7 @@ export default async function NovoCardapioPage({
                 defaultValue=""
                 className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
               >
-                <option value="">— Sem nutricionista —</option>
+                <option value="">— Sem veterinário —</option>
                 {nutritionists.map((n) => (
                   <option key={n.id} value={n.id}>
                     {n.name}{n.crn ? ` (${n.crn})` : ""}

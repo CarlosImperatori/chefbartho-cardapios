@@ -26,7 +26,7 @@ export async function GET(request: Request) {
   const header = [
     "Cliente",
     "Telefone",
-    "Nutricionista",
+    "Veterinário",
     "Refeição",
     "Qtd",
     "Valor (R$)",

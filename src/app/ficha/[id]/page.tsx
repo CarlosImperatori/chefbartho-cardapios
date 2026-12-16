@@ -164,7 +164,7 @@ export default async function FichaProducaoPage({
             <p><strong>Refeição:</strong> {menuMealTypeLabel(menu.mealType, mealLabels)}</p>
             {menu.nutritionist && (
               <p>
-                <strong>Nutricionista:</strong> {menu.nutritionist.name}
+                <strong>Veterinário:</strong> {menu.nutritionist.name}
                 {menu.nutritionist.crn ? ` · ${menu.nutritionist.crn}` : ""}
               </p>
             )}
