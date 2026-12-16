@@ -50,10 +50,11 @@ export default async function FichaProducaoPage({
   };
   const fmtDate = (d: Date | null) => (d ? new Date(d).toLocaleDateString("pt-BR") : "—");
 
-  // Receita = ingredientes (itens) agrupados por grupo macro.
-  const recipe = menu.items.map((it) => {
+  // Itens = ingredientes, com a receita (dayOfWeek) a que pertencem.
+  const allItems = menu.items.map((it) => {
     const ing = it.preparation.ingredients[0]?.ingredient;
     return {
+      recipeIndex: it.dayOfWeek,
       group: ing?.group ?? it.preparation.group,
       name: ing?.name ?? it.preparation.name,
       grams: it.grams,
@@ -61,15 +62,13 @@ export default async function FichaProducaoPage({
       cost: it.costPerMeal,
     };
   });
-  const groupsPresent = MACRO_GROUPS.filter((g) => recipe.some((r) => r.group === g.value));
-  const totalGrams = recipe.reduce((s, r) => s + r.grams, 0);
-
-  const sumCost = recipe.reduce((s, r) => s + r.cost, 0);
-  const pricePerPortion = mealPrice(
-    sumCost,
-    menu.fixedExpense,
-    effectiveFactor(menu.priceFactor, menu.increasePct),
-  );
+  const recipeIdx = [...new Set(allItems.map((r) => r.recipeIndex))].sort((a, b) => a - b);
+  const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
+  const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
+  // Preço por porção = média das receitas.
+  const pricePerPortion = recipeIdx.length
+    ? recipeIdx.reduce((s, idx) => s + mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator), 0) / recipeIdx.length
+    : 0;
 
   // Total (já com desconto do plano embutido no totalPrice).
   const neg = menu.negotiatedPct > 0 ? menu.negotiatedPct : 0;
@@ -145,38 +144,50 @@ export default async function FichaProducaoPage({
           </div>
         )}
 
-        {/* Receita (ingredientes por grupo) */}
+        {/* Receitas (ingredientes por grupo) */}
         <div className="mb-5">
-          <h2 className="font-semibold mb-2">Receita <span className="text-slate-400 font-normal">(por porção)</span></h2>
-          {recipe.length === 0 ? (
+          <h2 className="font-semibold mb-2">{recipeIdx.length > 1 ? "Receitas" : "Receita"} <span className="text-slate-400 font-normal">(por porção)</span></h2>
+          {recipeIdx.length === 0 ? (
             <p className="text-sm text-slate-500">Receita ainda não montada.</p>
           ) : (
-            <table className="w-full text-sm border border-slate-400 border-collapse">
-              <thead>
-                <tr>
-                  <th className="border border-slate-400 px-2 py-1 text-left bg-slate-100 w-40">Grupo</th>
-                  <th className="border border-slate-400 px-2 py-1 text-left bg-slate-100">Ingrediente</th>
-                  <th className="border border-slate-400 px-2 py-1 text-right bg-slate-100 w-28">Gramatura</th>
-                </tr>
-              </thead>
-              <tbody>
-                {groupsPresent.map((g) =>
-                  recipe
-                    .filter((r) => r.group === g.value)
-                    .map((r, i) => (
-                      <tr key={`${g.value}-${i}`}>
-                        <td className="border border-slate-400 px-2 py-1 align-top">{macroGroupLabel(g.value)}</td>
-                        <td className="border border-slate-400 px-2 py-1 font-medium">{r.name}</td>
-                        <td className="border border-slate-400 px-2 py-1 text-right">{fmtAmount(r.grams, r.unit)}</td>
-                      </tr>
-                    )),
-                )}
-                <tr>
-                  <td className="border border-slate-400 px-2 py-1 font-semibold bg-slate-50" colSpan={2}>Gramatura total por porção</td>
-                  <td className="border border-slate-400 px-2 py-1 text-right font-semibold bg-slate-50">{fmtAmount(totalGrams, "KG")}</td>
-                </tr>
-              </tbody>
-            </table>
+            <div className="space-y-4">
+              {recipeIdx.map((idx, pos) => {
+                const its = itemsOf(idx);
+                const groups = MACRO_GROUPS.filter((g) => its.some((r) => r.group === g.value));
+                const totalGrams = its.reduce((s, r) => s + r.grams, 0);
+                return (
+                  <div key={idx}>
+                    {recipeIdx.length > 1 && <p className="font-medium text-sm mb-1">Receita {pos + 1}</p>}
+                    <table className="w-full text-sm border border-slate-400 border-collapse">
+                      <thead>
+                        <tr>
+                          <th className="border border-slate-400 px-2 py-1 text-left bg-slate-100 w-40">Grupo</th>
+                          <th className="border border-slate-400 px-2 py-1 text-left bg-slate-100">Ingrediente</th>
+                          <th className="border border-slate-400 px-2 py-1 text-right bg-slate-100 w-28">Gramatura</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {groups.map((g) =>
+                          its
+                            .filter((r) => r.group === g.value)
+                            .map((r, i) => (
+                              <tr key={`${g.value}-${i}`}>
+                                <td className="border border-slate-400 px-2 py-1 align-top">{macroGroupLabel(g.value)}</td>
+                                <td className="border border-slate-400 px-2 py-1 font-medium">{r.name}</td>
+                                <td className="border border-slate-400 px-2 py-1 text-right">{fmtAmount(r.grams, r.unit)}</td>
+                              </tr>
+                            )),
+                        )}
+                        <tr>
+                          <td className="border border-slate-400 px-2 py-1 font-semibold bg-slate-50" colSpan={2}>Gramatura total por porção</td>
+                          <td className="border border-slate-400 px-2 py-1 text-right font-semibold bg-slate-50">{fmtAmount(totalGrams, "KG")}</td>
+                        </tr>
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+            </div>
           )}
         </div>
 

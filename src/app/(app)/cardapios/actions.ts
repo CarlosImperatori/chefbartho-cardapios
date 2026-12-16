@@ -22,7 +22,7 @@ import {
   PLAN_VALUES,
   planPortions,
 } from "@/lib/constants";
-import { addIngredientItem, setItemGramsChef, recomputeChefMenu } from "./_chef";
+import { addIngredientItem, setItemGramsChef, recomputeChefMenu, removeRecipe } from "./_chef";
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { randomBytes } from "crypto";
@@ -84,7 +84,7 @@ export async function createChefMenu(formData: FormData): Promise<void> {
   redirect(`/cardapios/${menu.id}`);
 }
 
-// Adiciona um ingrediente à receita do cardápio.
+// Adiciona um ingrediente a uma receita do cardápio (recipeIndex = qual receita).
 export async function addIngredient(formData: FormData) {
   await requireArea("cardapios");
   const menuId = String(formData.get("menuId"));
@@ -92,7 +92,24 @@ export async function addIngredient(formData: FormData) {
   const ingredientId = String(formData.get("ingredientId") ?? "");
   if (!ingredientId) return;
   const grams = Math.floor(Number(String(formData.get("grams") ?? "").replace(",", ".")));
-  await addIngredientItem(menuId, ingredientId, Number.isFinite(grams) && grams > 0 ? grams : 100);
+  const recipeIndex = Math.floor(Number(formData.get("recipeIndex") ?? 0));
+  await addIngredientItem(
+    menuId,
+    ingredientId,
+    Number.isFinite(grams) && grams > 0 ? grams : 100,
+    Number.isFinite(recipeIndex) && recipeIndex >= 0 ? recipeIndex : 0,
+  );
+  await revalidateMenuViews(menuId);
+}
+
+// Remove uma receita inteira do cardápio.
+export async function removeRecipeAction(formData: FormData) {
+  await requireArea("cardapios");
+  const menuId = String(formData.get("menuId"));
+  if (await isMenuLocked(menuId)) return;
+  const recipeIndex = Math.floor(Number(formData.get("recipeIndex") ?? -1));
+  if (!Number.isFinite(recipeIndex) || recipeIndex < 0) return;
+  await removeRecipe(menuId, recipeIndex);
   await revalidateMenuViews(menuId);
 }
 

@@ -32,28 +32,44 @@ export async function ensureIngredientPrep(ingredientId: string): Promise<string
   return prep.id;
 }
 
-// Recalcula os totais do cardápio Chef: preço por porção = (soma dos
-// ingredientes da receita + despesa fixa) ÷ fator (com aumento interno).
-// Total = preço por porção × porções × (1 − desconto do plano).
+// Recalcula os totais do cardápio Chef. Pode haver VÁRIAS receitas (opções que o
+// pet reveza) — cada receita é identificada por dayOfWeek (0,1,2…). O preço por
+// porção é a MÉDIA das receitas: (soma dos ingredientes da receita + despesa) ÷
+// fator. Total = média × porções × (1 − desconto do plano).
 export async function recomputeChefMenu(menuId: string) {
   const menu = await prisma.menu.findUnique({ where: { id: menuId } });
   if (!menu) return;
   const items = await prisma.menuItem.findMany({ where: { menuId } });
-  const sumCost = items.reduce((s, it) => s + it.costPerMeal, 0);
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
-  const pricePerPortion = mealPrice(sumCost, menu.fixedExpense, effFator);
+  // Agrupa os itens por receita (dayOfWeek).
+  const byRecipe = new Map<number, number>(); // recipe -> soma de custos
+  for (const it of items) byRecipe.set(it.dayOfWeek, (byRecipe.get(it.dayOfWeek) ?? 0) + it.costPerMeal);
+  const recipeCount = byRecipe.size || 1;
+  let sumPrice = 0;
+  let sumCostFull = 0;
+  for (const cost of byRecipe.values()) {
+    sumPrice += mealPrice(cost, menu.fixedExpense, effFator);
+    sumCostFull += cost + menu.fixedExpense;
+  }
+  const pricePerPortion = sumPrice / recipeCount;
+  const costPerPortion = sumCostFull / recipeCount;
   const discounts = await getPlanDiscounts();
   const pct = discounts[menu.planType] ?? 0;
   const total = round2(pricePerPortion * menu.quantity * (1 - pct / 100));
-  const totalCost = round2((sumCost + menu.fixedExpense) * menu.quantity);
+  const totalCost = round2(costPerPortion * menu.quantity);
   await prisma.menu.update({
     where: { id: menuId },
     data: { totalPrice: total, totalCost },
   });
 }
 
-// Adiciona um ingrediente à receita (cria o item no slot único).
-export async function addIngredientItem(menuId: string, ingredientId: string, grams: number) {
+// Adiciona um ingrediente a uma receita (recipeIndex = dayOfWeek).
+export async function addIngredientItem(
+  menuId: string,
+  ingredientId: string,
+  grams: number,
+  recipeIndex = 0,
+) {
   const [menu, ing] = await Promise.all([
     prisma.menu.findUnique({ where: { id: menuId } }),
     prisma.ingredient.findUnique({ where: { id: ingredientId } }),
@@ -62,19 +78,26 @@ export async function addIngredientItem(menuId: string, ingredientId: string, gr
   const prepId = await ensureIngredientPrep(ingredientId);
   if (!prepId) return;
   const g = grams > 0 ? grams : 100;
+  const idx = Number.isInteger(recipeIndex) && recipeIndex >= 0 ? recipeIndex : 0;
   const cost = ingredientCost({ amount: g, price: ing.price, netMeasure: ing.netMeasure });
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
   await prisma.menuItem.create({
     data: {
       menuId,
       preparationId: prepId,
-      dayOfWeek: 0,
+      dayOfWeek: idx,
       mealType: "ALMOCO",
       grams: g,
       costPerMeal: cost,
       pricePerMeal: mealPrice(cost, 0, effFator),
     },
   });
+  await recomputeChefMenu(menuId);
+}
+
+// Remove uma receita inteira (todos os itens daquele dayOfWeek).
+export async function removeRecipe(menuId: string, recipeIndex: number) {
+  await prisma.menuItem.deleteMany({ where: { menuId, dayOfWeek: recipeIndex } });
   await recomputeChefMenu(menuId);
 }
 

@@ -44,18 +44,19 @@ export default async function AprovarPage({
     return u === "un" ? `${n} un` : `${n}${u}`;
   };
 
-  // Receita = ingredientes por grupo.
-  const recipe = menu.items.map((it) => {
+  // Receitas (opções) = itens por receita (dayOfWeek) e grupo.
+  const allItems = menu.items.map((it) => {
     const ing = it.preparation.ingredients[0]?.ingredient;
     return {
+      recipeIndex: it.dayOfWeek,
       group: ing?.group ?? it.preparation.group,
       name: ing?.name ?? it.preparation.name,
       grams: it.grams,
       unit: ing?.unit ?? "KG",
     };
   });
-  const groupsPresent = MACRO_GROUPS.filter((g) => recipe.some((r) => r.group === g.value));
-  const totalGrams = recipe.reduce((s, r) => s + r.grams, 0);
+  const recipeIdx = [...new Set(allItems.map((r) => r.recipeIndex))].sort((a, b) => a - b);
+  const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
 
   const neg = menu.negotiatedPct > 0 ? menu.negotiatedPct : 0;
   const approvedDiscountPct = menu.clientPaymentMethod === "PIX" ? Math.min(100, PIX_DISCOUNT_PCT + neg) : neg;
@@ -122,30 +123,42 @@ export default async function AprovarPage({
           <div className="text-right"><span className="text-slate-500 block text-xs">Valor total</span><strong>{formatBRL(menu.totalPrice)}</strong></div>
         </div>
 
-        {/* Receita */}
+        {/* Receitas (opções) */}
         <div className="bg-white rounded-2xl border border-slate-200 p-4">
-          <h2 className="font-semibold mb-3">🍲 Receita (por porção)</h2>
-          {recipe.length === 0 ? (
+          <h2 className="font-semibold mb-3">🍲 {recipeIdx.length > 1 ? "Receitas (opções)" : "Receita"} <span className="text-slate-400 font-normal text-sm">(por porção)</span></h2>
+          {recipeIdx.length === 0 ? (
             <p className="text-sm text-slate-500">Receita em preparação.</p>
           ) : (
-            <div className="space-y-3">
-              {groupsPresent.map((g) => (
-                <div key={g.value}>
-                  <p className="text-xs uppercase tracking-wide text-slate-400 mb-1">{macroGroupLabel(g.value)}</p>
-                  <ul className="space-y-0.5">
-                    {recipe.filter((r) => r.group === g.value).map((r, i) => (
-                      <li key={i} className="flex justify-between text-sm">
-                        <span className="font-medium">{r.name}</span>
-                        <span className="text-slate-500">{fmtAmount(r.grams, r.unit)}</span>
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-              ))}
-              <div className="flex justify-between text-sm border-t border-slate-100 pt-2 font-semibold">
-                <span>Gramatura total por porção</span>
-                <span>{fmtAmount(totalGrams, "KG")}</span>
-              </div>
+            <div className="space-y-4">
+              {recipeIdx.map((idx, pos) => {
+                const its = itemsOf(idx);
+                const groups = MACRO_GROUPS.filter((g) => its.some((r) => r.group === g.value));
+                const totalGrams = its.reduce((s, r) => s + r.grams, 0);
+                return (
+                  <div key={idx} className={recipeIdx.length > 1 ? "rounded-xl border border-slate-200 p-3" : ""}>
+                    {recipeIdx.length > 1 && <p className="font-semibold text-sm mb-2">Receita {pos + 1}</p>}
+                    <div className="space-y-3">
+                      {groups.map((g) => (
+                        <div key={g.value}>
+                          <p className="text-xs uppercase tracking-wide text-slate-400 mb-1">{macroGroupLabel(g.value)}</p>
+                          <ul className="space-y-0.5">
+                            {its.filter((r) => r.group === g.value).map((r, i) => (
+                              <li key={i} className="flex justify-between text-sm">
+                                <span className="font-medium">{r.name}</span>
+                                <span className="text-slate-500">{fmtAmount(r.grams, r.unit)}</span>
+                              </li>
+                            ))}
+                          </ul>
+                        </div>
+                      ))}
+                      <div className="flex justify-between text-sm border-t border-slate-100 pt-2 font-semibold">
+                        <span>Gramatura total por porção</span>
+                        <span>{fmtAmount(totalGrams, "KG")}</span>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
             </div>
           )}
         </div>

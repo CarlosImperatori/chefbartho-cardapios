@@ -23,6 +23,7 @@ import {
   setMenuIncrease,
   setMenuNutritionist,
   addIngredient,
+  removeRecipeAction,
   setPlan,
 } from "../actions";
 import ClientNameEditor from "./ClientNameEditor";
@@ -82,11 +83,12 @@ export default async function CardapioPage({
     }),
   ]);
 
-  // Receita (itens = ingredientes), agrupada por grupo macro.
-  const recipe = menu.items.map((it) => {
+  // Itens = ingredientes, com a receita a que pertencem (dayOfWeek).
+  const allItems = menu.items.map((it) => {
     const ing = it.preparation.ingredients[0]?.ingredient;
     return {
       itemId: it.id,
+      recipeIndex: it.dayOfWeek,
       group: ing?.group ?? it.preparation.group,
       ingredientId: ing?.id ?? "",
       name: ing?.name ?? it.preparation.name,
@@ -94,15 +96,25 @@ export default async function CardapioPage({
       cost: it.costPerMeal,
     };
   });
-  const usedIngredientIds = new Set(recipe.map((r) => r.ingredientId));
 
   const locked = menu.status === "APROVADO" && !menu.editUnlocked;
   const isAdmin = user.role === "ADMIN";
-
-  // Preço por porção = (soma dos ingredientes + despesa fixa) ÷ fator (com aumento).
-  const sumCost = recipe.reduce((s, r) => s + r.cost, 0);
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
-  const pricePerPortion = mealPrice(sumCost, menu.fixedExpense, effFator);
+
+  // Receitas (opções que o pet reveza): blocos por recipeIndex.
+  const existingIdx = [...new Set(allItems.map((r) => r.recipeIndex))].sort((a, b) => a - b);
+  const nextIdx = existingIdx.length ? Math.max(...existingIdx) + 1 : 0;
+  // Blocos a exibir: receitas existentes + um bloco "nova receita" (quando já há ao menos uma).
+  const recipeBlocks: { index: number; isNew: boolean; pos: number }[] = existingIdx.length
+    ? [...existingIdx.map((index, i) => ({ index, isNew: false, pos: i + 1 })), { index: nextIdx, isNew: true, pos: existingIdx.length + 1 }]
+    : [{ index: 0, isNew: true, pos: 1 }];
+  const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
+
+  // Preço por porção = MÉDIA das receitas de (ingredientes + despesa) ÷ fator.
+  const recipeCount = existingIdx.length || 1;
+  const pricePerPortion =
+    existingIdx.reduce((s, idx) => s + mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator), 0) /
+    recipeCount;
   const planPct = planDiscounts[menu.planType] ?? 0;
   const subtotal = round2(pricePerPortion * menu.quantity);
   const planDiscountValue = round2(subtotal - menu.totalPrice);
@@ -126,9 +138,6 @@ export default async function CardapioPage({
     menu.client.lactoseFree && "Sem lactose",
     menu.client.restrictions && `Restrições: ${menu.client.restrictions}`,
   ].filter(Boolean) as string[];
-
-  const groupsPresent = MACRO_GROUPS.filter((g) => recipe.some((r) => r.group === g.value));
-  const recipeEmpty = recipe.length === 0;
 
   return (
     <div>
@@ -228,68 +237,87 @@ export default async function CardapioPage({
         </div>
       </Card>
 
-      {/* Receita (ingredientes por grupo) */}
+      {/* Receitas (uma ou mais opções que o pet reveza) */}
       <Card className="p-5 mb-4">
-        <h2 className="font-semibold mb-1">Receita (por porção)</h2>
-        <p className="text-sm text-slate-500 mb-4">Monte o cardápio escolhendo ingredientes e a gramatura por porção. O custo é a soma dos ingredientes.</p>
-
-        {recipeEmpty && (
-          <p className="text-sm text-amber-700 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 mb-4">
-            Nenhum ingrediente ainda. Adicione abaixo para montar a receita.
-          </p>
-        )}
+        <h2 className="font-semibold mb-1">Receitas (por porção)</h2>
+        <p className="text-sm text-slate-500 mb-4">
+          Monte uma ou mais receitas (opções que o pet reveza). O custo por porção é a <strong>média</strong> das receitas.
+        </p>
 
         <div className="space-y-5">
-          {MACRO_GROUPS.map((g) => {
-            const items = recipe.filter((r) => r.group === g.value);
-            const available = allIngredients.filter((i) => i.group === g.value && !usedIngredientIds.has(i.id));
+          {recipeBlocks.map((block) => {
+            const items = itemsOf(block.index);
+            const usedIds = new Set(items.map((r) => r.ingredientId));
+            const totalGrams = items.reduce((s, r) => s + r.grams, 0);
+            const recipeCost = items.reduce((s, r) => s + r.cost, 0);
             return (
-              <div key={g.value} className="border border-slate-200 rounded-lg p-3">
-                <h3 className="font-medium text-sm mb-2">{macroGroupLabel(g.value)}</h3>
-                {items.length === 0 ? (
-                  <p className="text-xs text-slate-400 mb-2">Nenhum ingrediente deste grupo.</p>
-                ) : (
-                  <ul className="space-y-2 mb-2">
-                    {items.map((r) => (
-                      <li key={r.itemId} className="flex flex-wrap items-center gap-3 text-sm">
-                        <span className="font-medium min-w-[160px]">{r.name}</span>
-                        <RecipeGramsInput menuId={menu.id} itemId={r.itemId} grams={r.grams} disabled={locked} />
-                        <span className="text-slate-500">{formatBRL(r.cost)}/porção</span>
-                        {!locked && (
-                          <form action={removeMenuItem} className="inline">
+              <div key={block.index} className={`rounded-xl border p-4 ${block.isNew ? "border-dashed border-slate-300 bg-slate-50" : "border-slate-200"}`}>
+                <div className="flex items-center justify-between mb-3">
+                  <h3 className="font-semibold">{block.isNew ? "➕ Nova receita" : `Receita ${block.pos}`}</h3>
+                  {!block.isNew && !locked && (
+                    <form action={removeRecipeAction} className="inline">
+                      <input type="hidden" name="menuId" value={menu.id} />
+                      <input type="hidden" name="recipeIndex" value={block.index} />
+                      <button type="submit" className="text-xs text-red-600 hover:underline">✕ Remover receita</button>
+                    </form>
+                  )}
+                </div>
+                {block.isNew && (
+                  <p className="text-xs text-slate-500 mb-3">Adicione um ingrediente abaixo para criar outra opção de receita.</p>
+                )}
+                <div className="space-y-3">
+                  {MACRO_GROUPS.map((g) => {
+                    const gi = items.filter((r) => r.group === g.value);
+                    const available = allIngredients.filter((i) => i.group === g.value && !usedIds.has(i.id));
+                    return (
+                      <div key={g.value} className="border border-slate-200 rounded-lg p-3 bg-white">
+                        <h4 className="font-medium text-sm mb-2">{macroGroupLabel(g.value)}</h4>
+                        {gi.length > 0 && (
+                          <ul className="space-y-2 mb-2">
+                            {gi.map((r) => (
+                              <li key={r.itemId} className="flex flex-wrap items-center gap-3 text-sm">
+                                <span className="font-medium min-w-[160px]">{r.name}</span>
+                                <RecipeGramsInput menuId={menu.id} itemId={r.itemId} grams={r.grams} disabled={locked} />
+                                <span className="text-slate-500">{formatBRL(r.cost)}/porção</span>
+                                {!locked && (
+                                  <form action={removeMenuItem} className="inline">
+                                    <input type="hidden" name="menuId" value={menu.id} />
+                                    <input type="hidden" name="itemId" value={r.itemId} />
+                                    <button type="submit" title="Remover" className="text-red-500 hover:text-red-700">🗑</button>
+                                  </form>
+                                )}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {!locked && available.length > 0 && (
+                          <form action={addIngredient} className="flex flex-wrap items-center gap-2">
                             <input type="hidden" name="menuId" value={menu.id} />
-                            <input type="hidden" name="itemId" value={r.itemId} />
-                            <button type="submit" title="Remover" className="text-red-500 hover:text-red-700">🗑</button>
+                            <input type="hidden" name="recipeIndex" value={block.index} />
+                            <select name="ingredientId" defaultValue="" required className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white">
+                              <option value="" disabled>Escolher ingrediente…</option>
+                              {available.map((i) => (
+                                <option key={i.id} value={i.id}>{i.name}</option>
+                              ))}
+                            </select>
+                            <input name="grams" type="number" min={1} defaultValue={100} className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" title="Gramatura por porção" />
+                            <span className="text-xs text-slate-400">g</span>
+                            <button type="submit" className="rounded-lg bg-emerald-600 text-white px-3 py-1.5 text-sm font-medium hover:bg-emerald-700">+ Adicionar</button>
                           </form>
                         )}
-                      </li>
-                    ))}
-                  </ul>
-                )}
-                {!locked && available.length > 0 && (
-                  <form action={addIngredient} className="flex flex-wrap items-center gap-2">
-                    <input type="hidden" name="menuId" value={menu.id} />
-                    <select name="ingredientId" defaultValue="" required className="rounded-lg border border-slate-300 px-3 py-1.5 text-sm bg-white">
-                      <option value="" disabled>Escolher ingrediente…</option>
-                      {available.map((i) => (
-                        <option key={i.id} value={i.id}>{i.name}</option>
-                      ))}
-                    </select>
-                    <input name="grams" type="number" min={1} defaultValue={100} className="w-24 rounded-lg border border-slate-300 px-2 py-1.5 text-sm" title="Gramatura por porção" />
-                    <span className="text-xs text-slate-400">g</span>
-                    <button type="submit" className="rounded-lg bg-emerald-600 text-white px-3 py-1.5 text-sm font-medium hover:bg-emerald-700">+ Adicionar</button>
-                  </form>
+                      </div>
+                    );
+                  })}
+                </div>
+                {items.length > 0 && (
+                  <p className="text-sm text-slate-600 mt-3">
+                    Gramatura total por porção: <strong>{totalGrams.toLocaleString("pt-BR")} g</strong> · Custo: <strong>{formatBRL(recipeCost)}/porção</strong>
+                  </p>
                 )}
               </div>
             );
           })}
         </div>
-        {groupsPresent.length > 0 && (
-          <p className="text-sm text-slate-600 mt-4">
-            Gramatura total por porção:{" "}
-            <strong>{recipe.reduce((s, r) => s + r.grams, 0).toLocaleString("pt-BR")} g</strong>
-          </p>
-        )}
       </Card>
 
       <div className="grid lg:grid-cols-3 gap-4">
