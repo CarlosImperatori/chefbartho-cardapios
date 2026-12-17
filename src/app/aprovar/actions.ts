@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { recomputeFromSlots } from "@/app/(app)/cardapios/_engine";
 import { recomputeChefMenu } from "@/app/(app)/cardapios/_chef";
 import { parseSlotQuantities } from "@/lib/slots";
-import { MIN_APPROVAL_MEALS, PLAN_VALUES } from "@/lib/constants";
+import { MIN_APPROVAL_MEALS, PLAN_VALUES, planPortions } from "@/lib/constants";
 import { saveUpload } from "@/lib/uploads";
 import { revalidatePath } from "next/cache";
 
@@ -32,6 +32,9 @@ export async function clientApproveChef(formData: FormData) {
   const rawPlan = String(formData.get("planType") ?? "");
   const planType = PLAN_VALUES.includes(rawPlan as never) ? rawPlan : menu.planType;
   const slotQuantities = parseSlotQuantities(String(formData.get("slotQuantities") ?? "{}"));
+  // Pedido mínimo do plano (pela soma das receitas): Quinzenal 15 · Mensal 30 · Trimestral 90.
+  const totalPortions = Object.values(slotQuantities).reduce((s, n) => s + n, 0);
+  if (totalPortions < planPortions(planType)) return;
 
   let receiptKey = menu.paymentReceipt;
   const receipt = formData.get("receipt");

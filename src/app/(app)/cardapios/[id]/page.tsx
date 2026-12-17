@@ -8,10 +8,10 @@ import {
   PIX_DISCOUNT_PCT,
   PLANS,
   planLabel,
-  planPortions,
 } from "@/lib/constants";
 import { formatBRL, mealPrice, effectiveFactor, round2 } from "@/lib/pricing";
-import { parseSlotQuantities, slotKey } from "@/lib/slots";
+import { parseSlotQuantities } from "@/lib/slots";
+import { effectiveRecipeQtys } from "../_chef";
 import { getPlanDiscounts } from "@/lib/settings";
 import {
   setStatus,
@@ -112,12 +112,10 @@ export default async function CardapioPage({
     : [{ index: 0, isNew: true, pos: 1 }];
   const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
 
-  // Quantidade de porções de cada receita (slotQuantities; padrão = porções do plano).
+  // Quantidade de porções de cada receita (slotQuantities; padrão = plano distribuído).
   const slotMap = parseSlotQuantities(menu.slotQuantities);
-  const qtyOf = (idx: number) => {
-    const v = slotMap[slotKey(idx, "ALMOCO")];
-    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
-  };
+  const recipeQtys = effectiveRecipeQtys(slotMap, existingIdx, menu.planType);
+  const qtyOf = (idx: number) => recipeQtys.get(idx) ?? 0;
   const pricePortionOf = (idx: number) =>
     mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
 

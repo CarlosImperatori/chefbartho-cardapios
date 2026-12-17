@@ -33,15 +33,32 @@ export async function ensureIngredientPrep(ingredientId: string): Promise<string
   return prep.id;
 }
 
-// Quantidade (porções) de cada receita: do slotQuantities (chave
-// `${recipeIndex}-ALMOCO`); se não houver, usa o padrão do plano.
-export function recipeQty(
+// Quantidade (porções) de cada receita. Se já houver quantidades definidas
+// (slotQuantities), usa-as; senão, DISTRIBUI as porções do plano (15/30/90)
+// igualmente entre as receitas — assim a SOMA começa no padrão do plano.
+export function effectiveRecipeQtys(
   slotMap: Record<string, number>,
-  recipeIndex: number,
+  recipeIndices: number[],
   planType: string,
-): number {
-  const v = slotMap[slotKey(recipeIndex, "ALMOCO")];
-  return v != null && v >= 0 ? Math.floor(v) : planPortions(planType);
+): Map<number, number> {
+  const out = new Map<number, number>();
+  const hasExplicit = recipeIndices.some((i) => slotMap[slotKey(i, "ALMOCO")] != null);
+  if (hasExplicit) {
+    for (const i of recipeIndices) {
+      const v = slotMap[slotKey(i, "ALMOCO")];
+      out.set(i, v != null && v >= 0 ? Math.floor(v) : 0);
+    }
+    return out;
+  }
+  const total = planPortions(planType);
+  const n = recipeIndices.length || 1;
+  const base = Math.floor(total / n);
+  let rem = total - base * n;
+  for (const i of recipeIndices) {
+    out.set(i, base + (rem > 0 ? 1 : 0));
+    if (rem > 0) rem--;
+  }
+  return out;
 }
 
 // Recalcula os totais do cardápio Chef. Pode haver VÁRIAS receitas (opções), cada
@@ -58,11 +75,12 @@ export async function recomputeChefMenu(menuId: string) {
   for (const it of items) byRecipe.set(it.dayOfWeek, (byRecipe.get(it.dayOfWeek) ?? 0) + it.costPerMeal);
   const discounts = await getPlanDiscounts();
   const pct = discounts[menu.planType] ?? 0;
+  const qtys = effectiveRecipeQtys(slotMap, [...byRecipe.keys()], menu.planType);
   let subtotal = 0;
   let costFull = 0;
   let totalPortions = 0;
   for (const [idx, cost] of byRecipe) {
-    const qty = recipeQty(slotMap, idx, menu.planType);
+    const qty = qtys.get(idx) ?? 0;
     subtotal += mealPrice(cost, menu.fixedExpense, effFator) * qty;
     costFull += (cost + menu.fixedExpense) * qty;
     totalPortions += qty;

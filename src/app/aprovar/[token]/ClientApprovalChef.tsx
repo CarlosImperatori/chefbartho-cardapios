@@ -7,6 +7,8 @@ import {
   FIRST_PURCHASE_SIGNAL_PCT,
   APPROVAL_TERMS,
   APPROVAL_TERMS_INTRO,
+  planLabel,
+  planPortions,
 } from "@/lib/constants";
 import { formatBRL, round2 } from "@/lib/pricing";
 import { clientApproveChef, clientReject, clientRequestChange } from "../actions";
@@ -66,10 +68,34 @@ export default function ClientApprovalChef({
     setQty((prev) => ({ ...prev, [index]: n }));
   };
 
+  // Distribui uma quantidade total igualmente entre as receitas.
+  const distribute = (totalQ: number) => {
+    const next: Record<number, number> = {};
+    const n = recipes.length || 1;
+    const base = Math.floor(totalQ / n);
+    let rem = totalQ - base * n;
+    for (const r of recipes) {
+      next[r.index] = base + (rem > 0 ? 1 : 0);
+      if (rem > 0) rem--;
+    }
+    return next;
+  };
+  // Ao escolher o plano, as porções do plano (15/30/90) são distribuídas entre as
+  // receitas (a soma passa a ser o padrão do plano).
+  const choosePlan = (planValue: string) => {
+    setPlan(planValue);
+    setQty(distribute(planPortions(planValue)));
+  };
+
   const planPct = plans.find((p) => p.value === plan)?.pct ?? 0;
   const subtotal = round2(recipes.reduce((s, r) => s + r.perPortion * (qty[r.index] ?? 0), 0));
   const totalPortions = recipes.reduce((s, r) => s + (qty[r.index] ?? 0), 0);
   const afterPlan = round2(subtotal * (1 - planPct / 100));
+
+  // Pedido mínimo do plano (pela SOMA das receitas): Quinzenal 15 · Mensal 30 · Trimestral 90.
+  const minPortions = planPortions(plan);
+  const belowMin = totalPortions < minPortions;
+  const missing = Math.max(0, minPortions - totalPortions);
 
   const receiptRelevant = method === "PIX" || (method === "CREDITO" && cardOption === "LINK");
   const payDiscountPct = method === "PIX" ? Math.min(100, PIX_DISCOUNT_PCT + negotiatedPct) : negotiatedPct;
@@ -102,11 +128,10 @@ export default function ClientApprovalChef({
             <button
               key={p.value}
               type="button"
-              onClick={() => setPlan(p.value)}
-              className={`flex-1 min-w-[100px] rounded-xl border px-3 py-2 text-center transition ${plan === p.value ? "border-emerald-500 bg-emerald-50" : "border-slate-300 hover:bg-slate-50"}`}
+              onClick={() => choosePlan(p.value)}
+              className={`flex-1 min-w-[100px] rounded-xl border px-3 py-3 text-center text-sm font-semibold transition ${plan === p.value ? "border-emerald-500 bg-emerald-50" : "border-slate-300 hover:bg-slate-50"}`}
             >
-              <span className="block text-sm font-semibold">{p.label}</span>
-              <span className="block text-[11px] text-slate-500">{p.pct > 0 ? `${p.pct}% desc.` : "valor de tabela"}</span>
+              {p.label}
             </button>
           ))}
         </div>
@@ -147,7 +172,10 @@ export default function ClientApprovalChef({
             </div>
           ))}
         </div>
-        <p className="mt-2 text-sm text-slate-600">Total: <strong>{totalPortions} porções</strong></p>
+        <p className="mt-2 text-sm text-slate-600">
+          Total: <strong className={belowMin ? "text-red-600" : undefined}>{totalPortions} porções</strong>
+          {belowMin && <span className="text-red-600"> · mínimo do plano {planLabel(plan)}: {minPortions} (faltam {missing})</span>}
+        </p>
       </div>
 
       {/* Forma de pagamento */}
@@ -218,7 +246,7 @@ export default function ClientApprovalChef({
       </div>
 
       {/* Aprovar */}
-      <form action={clientApproveChef} onSubmit={(e) => { if (!accepted || totalPortions < 1) { e.preventDefault(); if (!accepted) setTermsError(true); } }}>
+      <form action={clientApproveChef} onSubmit={(e) => { if (!accepted || belowMin) { e.preventDefault(); if (!accepted) setTermsError(true); } }}>
         <input type="hidden" name="token" value={token} />
         <input type="hidden" name="planType" value={plan} />
         <input type="hidden" name="slotQuantities" value={slotQuantitiesJSON} />
@@ -231,8 +259,8 @@ export default function ClientApprovalChef({
             <input type="file" name="receipt" accept=".pdf,image/png,image/jpeg,image/webp" className="block w-full text-sm text-slate-700 file:mr-3 file:rounded-lg file:border-0 file:bg-slate-800 file:px-3 file:py-1.5 file:text-white file:text-sm" />
           </div>
         )}
-        <button type="submit" disabled={totalPortions < 1} className="w-full bg-orange text-white py-3 font-display lowercase tracking-tight hover:bg-orange-2 transition-colors disabled:opacity-50">✓ Aprovar cardápio</button>
-        {totalPortions < 1 && <p className="text-[11px] text-red-500 mt-1 text-center">Informe a quantidade de pelo menos uma receita.</p>}
+        <button type="submit" disabled={belowMin} className="w-full bg-orange text-white py-3 font-display lowercase tracking-tight hover:bg-orange-2 transition-colors disabled:opacity-50">✓ Aprovar cardápio</button>
+        {belowMin && <p className="text-[11px] text-red-500 mt-1 text-center">O mínimo do plano {planLabel(plan)} é {minPortions} porções (faltam {missing}). Aumente a quantidade para aprovar.</p>}
       </form>
 
       <div className="flex gap-2">

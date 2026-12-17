@@ -5,12 +5,12 @@ import {
   unitInfo,
   PIX_DISCOUNT_PCT,
   planLabel,
-  planPortions,
   PLANS,
 } from "@/lib/constants";
 import { formatBRL, round2, mealPrice, effectiveFactor } from "@/lib/pricing";
 import { getPlanDiscounts } from "@/lib/settings";
-import { parseSlotQuantities, slotKey } from "@/lib/slots";
+import { parseSlotQuantities } from "@/lib/slots";
+import { effectiveRecipeQtys } from "@/app/(app)/cardapios/_chef";
 import { notFound } from "next/navigation";
 import ClientApprovalChef, { type RecipeOption } from "./ClientApprovalChef";
 import LinkGuard from "./LinkGuard";
@@ -65,10 +65,8 @@ export default async function AprovarPage({
 
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
   const slotMap = parseSlotQuantities(menu.slotQuantities);
-  const qtyOf = (idx: number) => {
-    const v = slotMap[slotKey(idx, "ALMOCO")];
-    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
-  };
+  const recipeQtys = effectiveRecipeQtys(slotMap, recipeIdx, menu.planType);
+  const qtyOf = (idx: number) => recipeQtys.get(idx) ?? 0;
   const pricePortionOf = (idx: number) =>
     mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
 

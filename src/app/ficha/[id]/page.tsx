@@ -7,10 +7,10 @@ import {
   COMMERCIAL_TERMS,
   PIX_DISCOUNT_PCT,
   planLabel,
-  planPortions,
 } from "@/lib/constants";
 import { formatBRL, round2, mealPrice, effectiveFactor } from "@/lib/pricing";
-import { parseSlotQuantities, slotKey } from "@/lib/slots";
+import { parseSlotQuantities } from "@/lib/slots";
+import { effectiveRecipeQtys } from "@/app/(app)/cardapios/_chef";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import PrintButton from "./PrintButton";
@@ -68,10 +68,8 @@ export default async function FichaProducaoPage({
   const itemsOf = (idx: number) => allItems.filter((r) => r.recipeIndex === idx);
   const effFator = effectiveFactor(menu.priceFactor, menu.increasePct);
   const slotMap = parseSlotQuantities(menu.slotQuantities);
-  const qtyOf = (idx: number) => {
-    const v = slotMap[slotKey(idx, "ALMOCO")];
-    return v != null && v >= 0 ? Math.floor(v) : planPortions(menu.planType);
-  };
+  const recipeQtys = effectiveRecipeQtys(slotMap, recipeIdx, menu.planType);
+  const qtyOf = (idx: number) => recipeQtys.get(idx) ?? 0;
   const pricePortionOf = (idx: number) =>
     mealPrice(itemsOf(idx).reduce((a, r) => a + r.cost, 0), menu.fixedExpense, effFator);
   const totalPortions = recipeIdx.reduce((s, idx) => s + qtyOf(idx), 0);
